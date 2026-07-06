@@ -308,21 +308,29 @@
      ================================================================ */
   const CONFIG = {
     // 猫の全体サイズ
-    CAT_SCALE: 1.0,
+    CAT_SCALE: 1.15,
 
     // カメラ設定（少し上から見下ろす角度で立体感を出す）
     CAMERA: { fov: 42, y: 0.6, z: 8.2 },
 
     // 移動アニメーションの速さ
-    WALK_DUR: 1.1,       // walk での移動にかける秒数
+    WALK_DUR: 1.4,       // walk での移動にかける秒数
+    WALK_TEMPO: 7.0,     // 歩行の足の速さ（大きいほど速い足運び）
     JUMP_DUR: 1.0,       // jump での移動にかける秒数
     JUMP_HEIGHT: 1.4,    // ジャンプの高さ（放物線の頂点）
     JUMP_DISTANCE: 3.2,  // この距離より遠いと walk ではなく jump になる
 
     // 待機モーション
-    BREATH_SPEED: 1.5,   // 呼吸（上下）の速さ
-    BREATH_AMP: 0.035,   // 呼吸の振れ幅
-    POSE_LERP: 0.12,     // ポーズ切り替えのなめらかさ（小さいほどゆっくり）
+    BREATH_SPEED: 1.4,   // 呼吸（上下）の速さ
+    BREATH_AMP: 0.03,    // 呼吸の振れ幅
+    POSE_LERP: 0.10,     // ポーズ切り替えのなめらかさ（小さいほどゆっくり）
+
+    // 毛並みテクスチャ
+    FUR: {
+      SIZE: 512,      // テクスチャ解像度
+      STREAKS: 5200,  // 毛のストローク本数（多いほど細かい毛並み）
+      BUMP: 0.02,     // 毛の凹凸の強さ
+    },
 
     /* 各セクションでの猫の位置（画面内の正規化座標）
        x: -1(左端) 〜 1(右端), y: -1(下) 〜 1(上)
@@ -358,16 +366,16 @@
 
     // 猫の配色（セミリアルな「クリーム白」）
     COLORS: {
-      furMain:  0xeaddc4, // 体のベース（クリーム）
-      furBelly: 0xf7efe0, // お腹・胸・口元（明るめ）
-      furBack:  0xdccaa8, // 背中の陰（少し濃い）
-      earInner: 0xe7a7a0, // 耳の内側（ピンク）
+      furMain:  0xe9dcc3, // 体のベース（クリーム）
+      furBelly: 0xf8f0e1, // お腹・胸・口元（明るめ）
+      furBack:  0xd9c5a2, // 背中・後ろ足（少し濃い）
+      earInner: 0xe3a49c, // 耳の内側（ピンク）
       nose:     0xd88b83, // 鼻
-      paw:      0xe3d4b6, // 足先
-      iris:     0x9bad63, // 目の虹彩（グリーン）
-      pupil:    0x2a2420, // 瞳孔
+      paw:      0xe4d5b8, // 足先
+      iris:     0x94a85e, // 目の虹彩（グリーン）
+      pupil:    0x241f1a, // 瞳孔
       mouth:    0x9c8468, // 口元ライン
-      whisker:  0xfcf7ee, // ひげ
+      whisker:  0xfdfaf2, // ひげ
       shadow:   0x5b4632, // 接地影
     },
   };
@@ -390,13 +398,13 @@
   camera.position.set(0, CONFIG.CAMERA.y, CONFIG.CAMERA.z);
   camera.lookAt(0, 0, 0);
 
-  /* ---- ライト設定（やわらかい陰影を作る）---- */
-  const ambient = new THREE.AmbientLight(0xfff4e8, 0.72);
+  /* ---- ライト設定（毛並みの凹凸が出るよう、キーライトを強めに）---- */
+  const ambient = new THREE.AmbientLight(0xfff4e8, 0.62);
   scene.add(ambient);
-  const keyLight = new THREE.DirectionalLight(0xfff1df, 1.05); // メイン光（右上前）
+  const keyLight = new THREE.DirectionalLight(0xfff1df, 1.15); // メイン光（右上前）
   keyLight.position.set(3.5, 5, 4);
   scene.add(keyLight);
-  const fillLight = new THREE.DirectionalLight(0xdfe8ff, 0.35); // 反対側の弱い補助光
+  const fillLight = new THREE.DirectionalLight(0xdfe8ff, 0.32); // 反対側の弱い補助光
   fillLight.position.set(-4, 1.5, 2);
   scene.add(fillLight);
   const rimLight = new THREE.DirectionalLight(0xffd9a8, 0.5);  // 輪郭を出すリム光（後ろ）
@@ -406,63 +414,158 @@
   /* ================================================================
      便利関数
      ================================================================ */
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const easeInOut = (p) => (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2);
+
+  // 配列を 0〜1 の t で線形補間サンプリング（半径プロファイル用）
+  function sampleArr(arr, t) {
+    const f = Math.min(Math.max(t, 0), 1) * (arr.length - 1);
+    const i = Math.min(Math.floor(f), arr.length - 2);
+    return lerp(arr[i], arr[i + 1], f - i);
+  }
+
   // 楕円体メッシュ（球をスケールして作る）
-  function makeEllipsoid(rx, ry, rz, mat, segs = 20) {
-    const geo = new THREE.SphereGeometry(1, segs, Math.round(segs * 0.85));
-    const mesh = new THREE.Mesh(geo, mat);
+  function makeEllipsoid(rx, ry, rz, mat, segs = 22) {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, segs, Math.round(segs * 0.85)), mat);
     mesh.scale.set(rx, ry, rz);
     return mesh;
   }
-  const lerp = (a, b, t) => a + (b - a) * t;
-  const easeInOut = (p) => (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2);
+
+  /* ================================================================
+     毛並みテクスチャ（外部画像を使わず Canvas で手続き生成）
+     - 明暗の細いストロークを大量に描いて毛の流れを作る
+     - カラーマップ兼バンプマップとして使う（グレースケール基調で
+       マテリアルの color により部位ごとに色付けされる）
+     ================================================================ */
+  function makeFurTexture() {
+    const size = CONFIG.FUR.SIZE;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = size;
+    const ctx = cv.getContext('2d');
+
+    // ベース（ほぼ白: マテリアル色をそのまま活かす）
+    ctx.fillStyle = '#e6e2da';
+    ctx.fillRect(0, 0, size, size);
+
+    // 毛のストローク（縦方向 = 体の前後方向に流れる）
+    ctx.lineWidth = 1;
+    for (let i = 0; i < CONFIG.FUR.STREAKS; i++) {
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      const len = 5 + Math.random() * 12;
+      const ang = Math.PI / 2 + (Math.random() - 0.5) * 0.85; // ほぼ縦＋ゆらぎ
+      const a = 0.05 + Math.random() * 0.1;
+      ctx.strokeStyle = Math.random() < 0.5
+        ? `rgba(84, 70, 52, ${a})`     // 濃い毛
+        : `rgba(255, 252, 244, ${a})`; // 明るい毛
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      // わずかにカーブさせて毛らしく
+      const mx = x + Math.cos(ang) * len * 0.5 + (Math.random() - 0.5) * 3;
+      const my = y + Math.sin(ang) * len * 0.5;
+      ctx.quadraticCurveTo(mx, my, x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+      ctx.stroke();
+    }
+
+    const tex = new THREE.CanvasTexture(cv);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2);
+    tex.encoding = THREE.sRGBEncoding;
+    tex.anisotropy = 4;
+    return tex;
+  }
 
   /* ================================================================
      createCatModel() — セミリアルな猫を組み立てる
      - forward(顔の向き) = +Z / up = +Y
+     - 胴体: 背骨カーブに沿ったロフト形状（曲線的なボディライン）
+     - 足: 肩/肘・股関節/膝 の2関節構造（歩行・ジャンプで曲がる）
      - 動かすパーツは refs に保持しておく
      ================================================================ */
   function createCatModel() {
     const C = CONFIG.COLORS;
+    const furTex = makeFurTexture();
 
-    // マテリアル（ベタ塗りにならないよう部位で色を変える / ラフネス高め）
-    const matMain   = new THREE.MeshStandardMaterial({ color: C.furMain,  roughness: 0.95, metalness: 0.0 });
-    const matBelly  = new THREE.MeshStandardMaterial({ color: C.furBelly, roughness: 0.95 });
-    const matBack   = new THREE.MeshStandardMaterial({ color: C.furBack,  roughness: 0.95 });
-    const matPaw    = new THREE.MeshStandardMaterial({ color: C.paw,      roughness: 0.9 });
-    const matEarIn  = new THREE.MeshStandardMaterial({ color: C.earInner, roughness: 0.8 });
-    const matNose   = new THREE.MeshStandardMaterial({ color: C.nose,     roughness: 0.6 });
-    const matIris   = new THREE.MeshStandardMaterial({ color: C.iris,     roughness: 0.35, emissive: 0x1b2408, emissiveIntensity: 0.25 });
-    const matPupil  = new THREE.MeshStandardMaterial({ color: C.pupil,    roughness: 0.3 });
-    const matHi     = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const matWhisk  = new THREE.MeshStandardMaterial({ color: C.whisker,  roughness: 0.5 });
+    // マテリアル（毛並みテクスチャ＋バンプで質感を出す / 部位で色を変える）
+    const furOpts = { map: furTex, bumpMap: furTex, bumpScale: CONFIG.FUR.BUMP, roughness: 0.92, metalness: 0 };
+    const matMain  = new THREE.MeshStandardMaterial(Object.assign({ color: C.furMain }, furOpts));
+    const matBelly = new THREE.MeshStandardMaterial(Object.assign({ color: C.furBelly }, furOpts));
+    const matBack  = new THREE.MeshStandardMaterial(Object.assign({ color: C.furBack }, furOpts));
+    const matPaw   = new THREE.MeshStandardMaterial(Object.assign({ color: C.paw }, furOpts));
+    const matEarIn = new THREE.MeshStandardMaterial({ color: C.earInner, roughness: 0.8 });
+    const matNose  = new THREE.MeshStandardMaterial({ color: C.nose, roughness: 0.55 });
+    const matIris  = new THREE.MeshStandardMaterial({ color: C.iris, roughness: 0.3, emissive: 0x1b2408, emissiveIntensity: 0.25 });
+    const matPupil = new THREE.MeshStandardMaterial({ color: C.pupil, roughness: 0.25 });
+    const matHi    = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const matWhisk = new THREE.MeshBasicMaterial({ color: C.whisker });
+    const matMouth = new THREE.MeshStandardMaterial({ color: C.mouth, roughness: 0.7 });
 
     const cat = new THREE.Group();   // 外側: 移動・ジャンプで動かす
-    const rig = new THREE.Group();   // 内側: ポーズ（沈み込み・前傾）を付ける
+    const rig = new THREE.Group();   // 内側: ポーズ（沈み込み・前傾・伸び）を付ける
     cat.add(rig);
-
     const refs = { rig };
 
-    // ---- 胴体（横長の楕円体・座り姿）----------------------------------
-    // お尻(rump)を低く広く、胸(chest)を前上に立て、猫の「座りシルエット」を作る
-    const rump = makeEllipsoid(0.62, 0.60, 0.66, matBack);
-    rump.position.set(0, -0.18, -0.34);
-    rig.add(rump);
-
-    const torso = makeEllipsoid(0.55, 0.62, 0.80, matMain);
-    torso.position.set(0, 0.02, 0.02);
+    /* ---- 胴体（背骨カーブに沿ったロフト = 曲線的なボディライン）------
+       尻(-z)→胸(+z)へ背骨カーブを引き、楕円リングを並べて面を張る。
+       お腹側は中央付近で少しふくらませる。 */
+    function makeTorsoGeometry() {
+      const spine = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0.02, -0.80), // 尻
+        new THREE.Vector3(0, 0.09, -0.42),
+        new THREE.Vector3(0, 0.11,  0.02), // 背中（ゆるいアーチ）
+        new THREE.Vector3(0, 0.08,  0.38),
+        new THREE.Vector3(0, 0.02,  0.66), // 胸
+      ]);
+      const RINGS = 40, SIDES = 26;
+      const rxArr = [0.29, 0.36, 0.35, 0.31, 0.26]; // 横幅プロファイル（尻→胸）
+      const ryArr = [0.31, 0.40, 0.42, 0.39, 0.33]; // 高さプロファイル
+      const pos = [], uv = [], idx = [];
+      for (let i = 0; i < RINGS; i++) {
+        const t = i / (RINGS - 1);
+        const c = spine.getPoint(t);
+        const rx = sampleArr(rxArr, t), ry = sampleArr(ryArr, t);
+        const belly = Math.sin(Math.PI * t) * 0.05; // 中央のお腹のふくらみ
+        for (let j = 0; j <= SIDES; j++) {
+          const th = (j / SIDES) * Math.PI * 2;
+          const sy = Math.sin(th);
+          const r2 = sy < 0 ? ry + belly : ry; // 下半分だけ膨らませる
+          pos.push(Math.cos(th) * rx, sy * r2 + c.y, c.z);
+          uv.push(j / SIDES, t * 2);
+        }
+      }
+      for (let i = 0; i < RINGS - 1; i++) {
+        for (let j = 0; j < SIDES; j++) {
+          const a = i * (SIDES + 1) + j, b = a + SIDES + 1;
+          idx.push(a, a + 1, b, a + 1, b + 1, b);
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      return g;
+    }
+    const torso = new THREE.Mesh(makeTorsoGeometry(), matMain);
     rig.add(torso);
 
-    // 胸・首まわりのボリューム（頭と胴が直結して見えないように）
-    const chest = makeEllipsoid(0.44, 0.50, 0.44, matBelly);
-    chest.position.set(0, 0.18, 0.42);
-    rig.add(chest);
-    const neck = makeEllipsoid(0.30, 0.32, 0.30, matMain);
-    neck.position.set(0, 0.5, 0.5);
+    // ロフトの端を丸く塞ぐ: お尻・胸のふくらみ
+    const rump = makeEllipsoid(0.31, 0.33, 0.28, matBack);
+    rump.position.set(0, 0.03, -0.76);
+    rig.add(rump);
+    const chestCap = makeEllipsoid(0.27, 0.34, 0.22, matBelly);
+    chestCap.position.set(0, 0.02, 0.64);
+    rig.add(chestCap);
+
+    // 首（頭と胴の間のつなぎ）
+    const neck = makeEllipsoid(0.22, 0.28, 0.24, matMain);
+    neck.position.set(0, 0.28, 0.58);
     rig.add(neck);
 
-    // ---- 頭（少し横長＋前後に奥行き・頬のふくらみ）--------------------
+    /* ---- 頭（横長＋奥行き / 頬・鼻先のふくらみ）---------------------- */
     const head = new THREE.Group();
-    head.position.set(0, 0.82, 0.6);
+    head.position.set(0, 0.56, 0.74);
+    head.scale.setScalar(0.92);
     rig.add(head);
     refs.head = head;
 
@@ -472,7 +575,7 @@
     forehead.position.set(0, 0.14, 0.06);
     head.add(forehead);
 
-    // 頬（口元の左右のふくらみ = ウィスカーパッド）
+    // 頬（ウィスカーパッド = 口元の左右のふくらみ）
     const cheekL = makeEllipsoid(0.20, 0.17, 0.18, matBelly);
     cheekL.position.set(-0.20, -0.14, 0.30);
     head.add(cheekL);
@@ -480,47 +583,42 @@
     cheekR.position.x = 0.20;
     head.add(cheekR);
 
-    // 鼻先（少し前に出す）
+    // 鼻先（マズル: 少し前に出す）
     const muzzle = makeEllipsoid(0.20, 0.15, 0.16, matBelly);
     muzzle.position.set(0, -0.12, 0.40);
     head.add(muzzle);
 
-    // 鼻（小さな三角錐 / 逆さの小ピラミッド）
+    // 鼻（小さな逆三角）
     const nose = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.09, 4), matNose);
-    nose.rotation.x = Math.PI;          // 頂点を下に
+    nose.rotation.x = Math.PI;
     nose.rotation.y = Math.PI / 4;
     nose.position.set(0, -0.04, 0.52);
     head.add(nose);
 
-    // 口元ライン（鼻下 → 左右へ短く）
-    const mouthGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.16, 6);
-    const mouthMat = new THREE.MeshStandardMaterial({ color: C.mouth, roughness: 0.7 });
-    const mouthV = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.08, 6), mouthMat);
+    // 口元ライン（鼻下の縦線 → 左右へ短く）
+    const mouthV = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.08, 6), matMouth);
     mouthV.position.set(0, -0.15, 0.50);
     head.add(mouthV);
     [-1, 1].forEach(s => {
-      const m = new THREE.Mesh(mouthGeo, mouthMat);
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 6), matMouth);
       m.rotation.z = Math.PI / 2;
       m.rotation.y = s * 0.5;
       m.position.set(s * 0.06, -0.19, 0.48);
       head.add(m);
     });
 
-    // ---- 目（少し縦長・虹彩・瞳孔・ハイライト / まばたき用にグループ化）----
+    /* ---- 目（縦長の瞳孔・虹彩・ハイライト / まばたき用グループ）------ */
     function makeEye(side) {
       const eye = new THREE.Group();
       eye.position.set(side * 0.21, 0.02, 0.36);
       eye.rotation.y = side * -0.15;
-      // 眼球（わずかに縦長）
-      const ball = makeEllipsoid(0.11, 0.13, 0.09, matIris, 16);
+      const ball = makeEllipsoid(0.105, 0.125, 0.085, matIris, 16); // 眼球（少し縦長）
       eye.add(ball);
-      // 瞳孔（縦長の楕円）
-      const pupil = makeEllipsoid(0.045, 0.10, 0.05, matPupil, 12);
-      pupil.position.z = 0.06;
+      const pupil = makeEllipsoid(0.042, 0.10, 0.05, matPupil, 12); // 縦長の瞳孔
+      pupil.position.z = 0.055;
       eye.add(pupil);
-      // ハイライト
-      const hi = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), matHi);
-      hi.position.set(side * 0.03 + 0.02, 0.05, 0.11);
+      const hi = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), matHi); // ハイライト
+      hi.position.set(side * 0.03 + 0.02, 0.05, 0.1);
       eye.add(hi);
       return eye;
     }
@@ -528,17 +626,15 @@
     const eyeR = makeEye(1);  head.add(eyeR);
     refs.eyeL = eyeL; refs.eyeR = eyeR;
 
-    // ---- 耳（厚みのある三角＋内側ピンク / 外側へ傾ける）----------------
+    /* ---- 耳（厚みのある三角＋内側ピンク / 外側へ傾ける）-------------- */
     function makeEar(side) {
       const ear = new THREE.Group();
       ear.position.set(side * 0.28, 0.34, 0.02);
       ear.rotation.z = side * -0.30;   // 外側へ倒す
       ear.rotation.x = -0.12;          // 少し前傾
-      // 外側（厚み = 平たい円錐を潰す）
       const outer = new THREE.Mesh(new THREE.ConeGeometry(0.20, 0.42, 5), matMain);
       outer.scale.set(1, 1, 0.55);     // 前後に潰して厚みのある三角に
       ear.add(outer);
-      // 内側ピンク
       const inner = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.30, 5), matEarIn);
       inner.scale.set(1, 1, 0.4);
       inner.position.set(0, -0.02, 0.06);
@@ -548,81 +644,100 @@
     const earL = makeEar(-1); head.add(earL);
     const earR = makeEar(1);  head.add(earR);
     refs.earL = earL; refs.earR = earR;
-    refs.earBaseZ = { L: earL.rotation.z, R: earR.rotation.z };
     refs.earBaseX = -0.12;
 
-    // ---- ひげ（左右3本ずつ・少し角度をつけて頬から伸ばす）-------------
-    const whiskGeo = new THREE.CylinderGeometry(0.004, 0.004, 0.7, 4);
+    /* ---- ひげ（左右3本ずつ / ベジェ曲線チューブで自然なカーブ）------- */
+    // droop: 先端の垂れ具合（下の段ほど垂れる）
+    const whiskerRows = [
+      { y: -0.06, droop: -0.02 },
+      { y: -0.11, droop: -0.09 },
+      { y: -0.16, droop: -0.16 },
+    ];
     [-1, 1].forEach(side => {
-      for (let i = 0; i < 3; i++) {
-        const w = new THREE.Mesh(whiskGeo, matWhisk);
-        w.rotation.z = Math.PI / 2;                 // 横向き
-        w.rotation.y = side * (0.55 - i * 0.05);     // 後ろへ少し流す
-        w.rotation.x = (i - 1) * 0.22;               // 上/中/下に角度差
-        w.position.set(side * 0.34, -0.12 + (i - 1) * 0.05, 0.42);
+      whiskerRows.forEach(row => {
+        const p0 = new THREE.Vector3(side * 0.16, row.y, 0.40);              // 頬の付け根
+        const p1 = new THREE.Vector3(side * 0.45, row.y + 0.05, 0.46);       // 中間（少し上へ張る）
+        const p2 = new THREE.Vector3(side * 0.72, row.y + row.droop, 0.38);  // 先端（垂れる）
+        const curve = new THREE.QuadraticBezierCurve3(p0, p1, p2);
+        const w = new THREE.Mesh(new THREE.TubeGeometry(curve, 8, 0.0032, 4), matWhisk);
         head.add(w);
-      }
+      });
     });
 
-    // ---- 前足（細め・胸の前でまっすぐ下ろす / 肩を軸に振れる）---------
+    /* ---- 前足（肩・肘の2関節 / 歩行・着地で曲がる）------------------ */
     function makeFrontLeg(side) {
-      const leg = new THREE.Group();
-      leg.position.set(side * 0.24, 0.18, 0.5); // 肩の位置（ここが回転軸）
-      const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.72, 12), matMain);
-      upper.position.y = -0.36;
-      leg.add(upper);
-      const paw = makeEllipsoid(0.14, 0.11, 0.17, matPaw);
-      paw.position.set(0, -0.72, 0.04);
-      leg.add(paw);
-      return leg;
+      const shoulder = new THREE.Group();            // 肩関節（回転軸）
+      shoulder.position.set(side * 0.22, 0.10, 0.46);
+      const shoulderBall = makeEllipsoid(0.14, 0.16, 0.15, matMain); // 肩の筋肉
+      shoulder.add(shoulderBall);
+      const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.075, 0.36, 12), matMain); // 上腕
+      upper.position.y = -0.18;
+      shoulder.add(upper);
+      const elbow = new THREE.Group();               // 肘関節（回転軸）
+      elbow.position.y = -0.36;
+      shoulder.add(elbow);
+      const elbowBall = new THREE.Mesh(new THREE.SphereGeometry(0.078, 12, 12), matMain);
+      elbow.add(elbowBall);
+      const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.05, 0.34, 12), matMain); // 前腕
+      lower.position.y = -0.17;
+      elbow.add(lower);
+      const paw = makeEllipsoid(0.095, 0.065, 0.14, matPaw); // 足先
+      paw.position.set(0, -0.35, 0.04);
+      elbow.add(paw);
+      return { shoulder, elbow };
     }
-    const frontLegL = makeFrontLeg(-1); rig.add(frontLegL);
-    const frontLegR = makeFrontLeg(1);  rig.add(frontLegR);
-    refs.frontLegL = frontLegL; refs.frontLegR = frontLegR;
+    const flL = makeFrontLeg(-1); rig.add(flL.shoulder);
+    const flR = makeFrontLeg(1);  rig.add(flR.shoulder);
+    refs.shoulderL = flL.shoulder; refs.elbowL = flL.elbow;
+    refs.shoulderR = flR.shoulder; refs.elbowR = flR.elbow;
 
-    // ---- 後ろ足（太め・体の横で折りたたむ / 座り姿）------------------
+    /* ---- 後ろ足（股関節・膝の2関節 / 太もものボリューム）------------- */
     function makeBackLeg(side) {
-      const leg = new THREE.Group();
-      leg.position.set(side * 0.44, -0.1, -0.28); // 腰の位置（回転軸）
-      // 太もも（横に張り出す）
-      const thigh = makeEllipsoid(0.24, 0.30, 0.34, matBack);
-      thigh.position.set(side * 0.04, -0.08, 0.12);
-      leg.add(thigh);
-      // すね〜足先（前へ折りたたむ）
-      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.5, 12), matMain);
-      shin.position.set(side * 0.02, -0.42, 0.34);
-      shin.rotation.x = 0.5;
-      leg.add(shin);
-      const paw = makeEllipsoid(0.15, 0.11, 0.20, matPaw);
-      paw.position.set(side * 0.02, -0.6, 0.55);
-      leg.add(paw);
-      return leg;
+      const hip = new THREE.Group();                 // 股関節（回転軸）
+      hip.position.set(side * 0.26, 0.04, -0.54);
+      const thigh = makeEllipsoid(0.16, 0.27, 0.23, matBack); // 太もも
+      thigh.position.set(side * 0.03, -0.08, 0.01);
+      hip.add(thigh);
+      const knee = new THREE.Group();                // 膝関節（回転軸）
+      knee.position.set(0, -0.28, 0.03);
+      hip.add(knee);
+      const kneeBall = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 12), matMain);
+      knee.add(kneeBall);
+      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.052, 0.34, 12), matMain); // すね
+      shin.position.y = -0.17;
+      knee.add(shin);
+      const paw = makeEllipsoid(0.105, 0.07, 0.15, matPaw); // 足先
+      paw.position.set(0, -0.35, 0.05);
+      knee.add(paw);
+      return { hip, knee };
     }
-    const backLegL = makeBackLeg(-1); rig.add(backLegL);
-    const backLegR = makeBackLeg(1);  rig.add(backLegR);
-    refs.backLegL = backLegL; refs.backLegR = backLegR;
+    const blL = makeBackLeg(-1); rig.add(blL.hip);
+    const blR = makeBackLeg(1);  rig.add(blR.hip);
+    refs.hipL = blL.hip; refs.kneeL = blL.knee;
+    refs.hipR = blR.hip; refs.kneeR = blR.knee;
 
-    // ---- しっぽ（テーパーした分割チェーン = 根元から先へ細く・カーブ）--
-    // 各セグメントを入れ子にして、根元の揺れが先端へ伝わる構造にする
-    const TAIL_SEGS = 8;
+    /* ---- しっぽ（テーパーした分割チェーン / 根元の揺れが先端へ伝わる）-- */
+    const TAIL_SEGS = 10;
     const tailRoot = new THREE.Group();
-    tailRoot.position.set(0, -0.05, -0.9); // お尻の後ろから生える
+    tailRoot.position.set(0, 0.06, -0.82);
     rig.add(tailRoot);
     const tailSegs = [];
     let parent = tailRoot;
-    const segLen = 0.26;
+    const segLen = 0.2;
     for (let i = 0; i < TAIL_SEGS; i++) {
       const seg = new THREE.Group();
-      if (i > 0) seg.position.z = -segLen; // 前のセグメント先端へ接続
-      // 先へ向かって細くする
-      const rTop = 0.15 - i * 0.013;
-      const rBot = 0.15 - (i + 1) * 0.013;
+      if (i > 0) seg.position.z = -segLen;
+      const rTop = 0.085 - i * 0.006;
+      const rBot = 0.085 - (i + 1) * 0.006;
       const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, segLen, 10), matMain);
-      mesh.rotation.x = Math.PI / 2;      // 円柱の軸をZに向ける
+      mesh.rotation.x = Math.PI / 2;
       mesh.position.z = -segLen / 2;
       seg.add(mesh);
+      // 節を球で埋めて滑らかなカーブに見せる
+      const joint = new THREE.Mesh(new THREE.SphereGeometry(rTop, 10, 10), matMain);
+      seg.add(joint);
       // 根元は持ち上げ、中間から先はやや下げて自然な弧を作る
-      const baseX = i < 3 ? -0.28 : 0.12;
+      const baseX = i < 3 ? -0.35 : 0.14;
       seg.userData.baseX = baseX;
       seg.rotation.x = baseX;
       parent.add(seg);
@@ -642,8 +757,7 @@
 
   /* ================================================================
      接地影（フェイク・ソフトシャドウ）
-     カメラは前方視点なので、猫の足元にカメラを向いた楕円の影を置く。
-     ジャンプで浮くと影は小さく・薄くなる。
+     猫の足元に楕円のグラデーション影を置く。浮くと小さく・薄くなる。
      ================================================================ */
   const shadowMat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
@@ -653,40 +767,63 @@
       void main(){ float d = distance(vUv, vec2(0.5)); float a = smoothstep(0.5, 0.0, d); gl_FragColor = vec4(uColor, a*uOpacity); }`,
   });
   const shadowMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6), shadowMat);
-  shadowMesh.scale.set(1, 0.34, 1); // 平たい楕円にする
+  shadowMesh.scale.set(1, 0.34, 1);
   scene.add(shadowMesh);
 
   /* ================================================================
      ポーズ定義とポーズ制御
      poseTarget を目標値、poseCur を現在値としてなめらかに補間する
+     - 関節角度の符号: 前足 rotation.x 正 = 足が後ろへ / 負 = 前へ
+                       肘・膝 正 = 折りたたむ
      ================================================================ */
-  // ポーズのパラメータ（neutral = 座り姿を基準にした差分）
+  // 基準は「座り姿」: 胴を後傾させ、後ろ足を折りたたみ、前足は垂直に立てる
   const POSE_NEUTRAL = {
-    bodyY: 0,        // rig全体の上下（沈み込み）
-    bodyPitch: 0,    // rig全体の前傾（+で前かがみ）
-    headPitch: 0.04, // 頭の上下（+で下向き）
-    headYaw: 0,      // 頭の左右
-    headRoll: 0,     // 頭のかしげ
-    earAngle: 0,     // 耳（+で前向き, -で後ろ）
-    eyeOpen: 1,      // 目の開き（scale.y 倍率）
-    tailSpeed: 1,    // しっぽの揺れ速度
-    tailAmp: 0.18,   // しっぽの揺れ幅
-    tailCurl: 0,     // しっぽの巻き（sleepで体に巻く）
-    tailStream: 0,   // 1でしっぽが後方へ流れる（jump）
-    legSwing: 0,     // 歩行時の足の振り幅
-    frontReach: 0,   // 前足を前へ出す（jump/land）
+    bodyY: -0.20,     // rig全体の上下（沈み込み）
+    bodyPitch: -0.30, // rig全体の傾き（負 = 胸を起こす / 正 = 前のめり）
+    stretch: 0,       // 体の伸び（ジャンプで+、しゃがみで-）
+    headPitch: 0.26,  // 頭の上下（+で下向き / 胴の後傾を打ち消す値が基準）
+    headYaw: 0,       // 頭の左右
+    headRoll: 0,      // 頭のかしげ
+    earAngle: 0,      // 耳（+で前向き, -で後ろ）
+    eyeOpen: 1,       // 目の開き（scale.y 倍率）
+    tailSpeed: 1,     // しっぽの揺れ速度
+    tailAmp: 0.16,    // しっぽの揺れ幅
+    tailCurl: 0,      // しっぽの巻き（sleepで体に巻く）
+    tailStream: 0,    // 1でしっぽが後方へ流れる（jump）
+    legSwing: 0,      // 歩行時の足の振り幅（0で停止）
+    fShoulder: 0.30,  // 前足・肩の角度（座りでは胴の後傾ぶん前へ補正して垂直に）
+    fElbow: 0.06,     // 前足・肘の曲げ
+    bHip: -1.50,      // 後ろ足・股関節（-1.5で太ももが前へ折りたたまれる = 座り）
+    bKnee: 2.35,      // 後ろ足・膝（大きいほど折りたたむ）
   };
 
-  // 各ポーズ（未指定の項目は neutral を継承）
+  // 各ポーズ（未指定の項目は基準 = 座り姿を継承）
   const POSES = {
     sit:   {},
     idle:  {},
-    walk:  { bodyY: -0.03, bodyPitch: 0.06, headPitch: 0.0,  tailSpeed: 1.6, tailAmp: 0.22, legSwing: 0.5 },
-    crouch:{ bodyY: -0.24, bodyPitch: 0.14, headPitch: 0.08, tailAmp: 0.10, earAngle: 0.15 },
-    jump:  { bodyY: 0.10,  bodyPitch: 0.30, headPitch: -0.06, tailStream: 1, tailAmp: 0.08, frontReach: 0.6, eyeOpen: 1.12, earAngle: 0.2 },
-    land:  { bodyY: -0.22, bodyPitch: -0.05, headPitch: 0.05, tailAmp: 0.42, tailSpeed: 2.4, frontReach: 0.25 },
-    sleep: { bodyY: -0.36, bodyPitch: 0.05, headPitch: 0.32, headRoll: 0.14, earAngle: -0.14, eyeOpen: 0.10, tailSpeed: 0.3, tailAmp: 0.05, tailCurl: 0.55 },
-    attention: { headPitch: -0.10, headRoll: 0.17, headYaw: 0.12, earAngle: 0.3, eyeOpen: 1.14, tailSpeed: 2.4, tailAmp: 0.26 },
+    // 立って歩く: 4本足で立ち、legSwing で足が交互に振れる
+    walk:  { bodyY: 0, bodyPitch: 0.02, headPitch: 0.05, stretch: 0,
+             fShoulder: 0, fElbow: 0.12, bHip: -0.5, bKnee: 0.85,
+             legSwing: 1, tailSpeed: 1.6, tailAmp: 0.22 },
+    // 跳ぶ前の沈み込み
+    crouch:{ bodyY: -0.34, bodyPitch: -0.05, stretch: -0.07, headPitch: 0.1,
+             fShoulder: 0.1, fElbow: 0.8, bHip: -1.1, bKnee: 2.0,
+             earAngle: 0.15, tailAmp: 0.08 },
+    // 空中: 体を伸ばし、前足を前へ、後ろ足を蹴り出す
+    jump:  { bodyY: 0.1, bodyPitch: -0.32, stretch: 0.14, headPitch: -0.1,
+             fShoulder: -1.15, fElbow: 0.35, bHip: 0.65, bKnee: 0.25,
+             tailStream: 1, tailAmp: 0.06, earAngle: 0.25, eyeOpen: 1.1 },
+    // 着地: 前足で受け止め、肘・膝が沈む
+    land:  { bodyY: -0.26, bodyPitch: 0.18, stretch: -0.1, headPitch: 0.15,
+             fShoulder: 0.05, fElbow: 0.55, bHip: -0.9, bKnee: 1.6,
+             tailAmp: 0.45, tailSpeed: 2.4 },
+    // 丸くなって眠る: 体を低く、前足を畳み、しっぽを体に巻く
+    sleep: { bodyY: -0.48, bodyPitch: -0.08, headPitch: 0.55, headRoll: 0.15,
+             fShoulder: -0.9, fElbow: 2.0, bHip: -1.5, bKnee: 2.4,
+             earAngle: -0.15, eyeOpen: 0.07, tailSpeed: 0.3, tailAmp: 0.04, tailCurl: 1 },
+    // CTAに注目: 座りのまま頭を傾け、耳を立て、しっぽを速く振る
+    attention: { headPitch: 0.1, headRoll: 0.18, headYaw: 0.12,
+                 earAngle: 0.35, eyeOpen: 1.15, tailSpeed: 2.2, tailAmp: 0.28 },
   };
 
   const poseTarget = Object.assign({}, POSE_NEUTRAL);
@@ -704,82 +841,114 @@
 
   // applyPose(): poseCur を各パーツの「基準姿勢」として反映する（毎フレーム最初に呼ぶ）
   function applyPose() {
-    // ポーズ値をなめらかに補間
     for (const k in poseCur) poseCur[k] = lerp(poseCur[k], poseTarget[k], CONFIG.POSE_LERP);
 
-    // 胴体：沈み込みと前傾
+    // 胴体: 沈み込み・傾き・伸び縮み
     R.rig.position.y = poseCur.bodyY;
     R.rig.rotation.x = poseCur.bodyPitch;
+    R.rig.scale.z = 1 + poseCur.stretch;
+    R.rig.scale.y = 1 - poseCur.stretch * 0.5;
 
-    // 頭：基準の向き（微動は updateCatAnimation で加算）
+    // 頭: 基準の向き（微動は updateCatAnimation で加算）
     R.head.rotation.set(poseCur.headPitch, poseCur.headYaw, poseCur.headRoll);
 
-    // 耳：前後の向き
+    // 耳: 前後の向き
     R.earL.rotation.x = R.earBaseX - poseCur.earAngle;
     R.earR.rotation.x = R.earBaseX - poseCur.earAngle;
 
-    // 前足：ジャンプ/着地で前へ出す（基準値。歩行の振りは後で加算）
-    R.frontLegL.rotation.x = -poseCur.frontReach;
-    R.frontLegR.rotation.x = -poseCur.frontReach;
-    // 後ろ足：ジャンプで蹴り出す
-    R.backLegL.rotation.x = poseCur.frontReach * 0.5;
-    R.backLegR.rotation.x = poseCur.frontReach * 0.5;
+    // 前足の関節（肩・肘）
+    R.shoulderL.rotation.x = poseCur.fShoulder;
+    R.shoulderR.rotation.x = poseCur.fShoulder;
+    R.elbowL.rotation.x = poseCur.fElbow;
+    R.elbowR.rotation.x = poseCur.fElbow;
 
-    // しっぽ：各セグメントの基準カーブ（巻き / 後方へ流す）を設定
+    // 後ろ足の関節（股関節・膝）
+    R.hipL.rotation.x = poseCur.bHip;
+    R.hipR.rotation.x = poseCur.bHip;
+    R.kneeL.rotation.x = poseCur.bKnee;
+    R.kneeR.rotation.x = poseCur.bKnee;
+
+    // しっぽ: 各セグメントの基準カーブ（巻き / 後方へ流す）
     const segs = R.tailSegs;
     for (let i = 0; i < segs.length; i++) {
       const base = segs[i].userData.baseX;
-      // stream=1 で全体を後方へ持ち上げる（jump）
-      const streamed = -0.18;
-      segs[i].rotation.x = lerp(base, streamed, poseCur.tailStream) + poseCur.tailCurl * 0.35;
+      segs[i].rotation.x = lerp(base, -0.18, poseCur.tailStream) - poseCur.tailCurl * 0.1;
     }
   }
 
   /* ================================================================
-     updateCatAnimation() — まばたき・呼吸・しっぽ・耳・頭の微動
+     updateCatAnimation() — まばたき・呼吸・しっぽ・耳・頭・歩行の細かい動き
      applyPose の後に呼び、基準姿勢に「揺れ」を加算する
      ================================================================ */
-  let nextBlink = 2 + Math.random() * 3;  // 次のまばたきまでの秒数
-  let blinkT = -1;                         // まばたき進行（-1 = 非まばたき）
+  let nextBlink = 2 + Math.random() * 3;   // 次のまばたきまでの秒数
+  let blinkT = -1;                          // まばたき進行（-1 = 非まばたき）
+  let nextTwitch = 3 + Math.random() * 4;  // 次の耳ピクッまでの秒数
+  let twitchT = -1;
+  let twitchSide = 1;
 
   function updateCatAnimation(time, dt) {
-    // --- 呼吸（上下のわずかな動き＋胴の膨らみ）---
-    const breath = Math.sin(time * CONFIG.BREATH_SPEED) * CONFIG.BREATH_AMP;
-    R.rig.position.y += breath;
+    // --- 呼吸（体のわずかな上下）---
+    R.rig.position.y += Math.sin(time * CONFIG.BREATH_SPEED) * CONFIG.BREATH_AMP;
 
     // --- 頭の微動（生きている感じのゆらぎ）---
     R.head.rotation.y += Math.sin(time * 0.6) * 0.04;
     R.head.rotation.x += Math.sin(time * 0.9 + 1.0) * 0.02;
 
-    // --- まばたき（周期的に目を細める）---
+    // --- まばたき ---
     nextBlink -= dt;
     if (blinkT < 0 && nextBlink <= 0) { blinkT = 0; nextBlink = 2.5 + Math.random() * 3.5; }
     let blink = 1;
     if (blinkT >= 0) {
-      blinkT += dt * 6;                        // まばたきの速さ
+      blinkT += dt * 6;                             // まばたきの速さ
       blink = Math.abs(Math.cos(blinkT * Math.PI)); // 1→0→1
       if (blinkT >= 1) blinkT = -1;
     }
-    const eyeScale = poseCur.eyeOpen * blink;
+    const eyeScale = Math.max(0.03, poseCur.eyeOpen * blink);
     R.eyeL.scale.y = eyeScale;
     R.eyeR.scale.y = eyeScale;
 
-    // --- しっぽの揺れ（根元→先端へ位相差を付けて波打たせる）---
-    // 先端ほど大きく振れるよう、セグメント番号に応じて振幅を増やす
-    const segs = R.tailSegs;
-    for (let i = 0; i < segs.length; i++) {
-      const phase = time * poseCur.tailSpeed * 2.4 - i * 0.5;
-      const amp = poseCur.tailAmp * (0.3 + i / segs.length); // 先端ほど大きく
-      segs[i].rotation.y = Math.sin(phase) * amp;
+    // --- 耳のピクッとした動き（ランダム）---
+    nextTwitch -= dt;
+    if (twitchT < 0 && nextTwitch <= 0) {
+      twitchT = 0; twitchSide = Math.random() < 0.5 ? -1 : 1;
+      nextTwitch = 3 + Math.random() * 5;
+    }
+    if (twitchT >= 0) {
+      twitchT += dt * 7;
+      const q = Math.sin(Math.min(twitchT, 1) * Math.PI) * 0.25;
+      (twitchSide < 0 ? R.earL : R.earR).rotation.z += twitchSide * -q;
+      if (twitchT >= 1) twitchT = -1;
     }
 
-    // --- 歩行時の足の振り（前足は交互、後ろ足は控えめに連動）---
-    if (poseCur.legSwing > 0.01) {
-      const sw = Math.sin(time * 7) * poseCur.legSwing * 0.4;
-      R.frontLegL.rotation.x += sw;
-      R.frontLegR.rotation.x -= sw;
-      R.backLegL.rotation.x += -sw * 0.4;
-      R.backLegR.rotation.x += sw * 0.4;
+    // --- しっぽの揺れ（根元→先端へ位相差を付けて波打たせる）---
+    const segs = R.tailSegs;
+    for (let i = 0; i < segs.length; i++) {
+      const phase = time * poseCur.tailSpeed * 2.4 - i * 0.55;
+      const amp = poseCur.tailAmp * (0.3 + i / segs.length); // 先端ほど大きく
+      segs[i].rotation.y = Math.sin(phase) * amp + poseCur.tailCurl * 0.30; // 巻きは横方向に回す
+    }
+
+    // --- 歩行サイクル（対角の足が同時に動くトロット歩様）---
+    if (poseCur.legSwing > 0.02) {
+      const s = poseCur.legSwing;
+      const w = time * CONFIG.WALK_TEMPO;
+      const phFL = w, phFR = w + Math.PI; // 左前と右前は逆位相
+      // 肩: 前後にスイング
+      R.shoulderL.rotation.x += Math.sin(phFL) * 0.5 * s;
+      R.shoulderR.rotation.x += Math.sin(phFR) * 0.5 * s;
+      // 肘: 足が宙に浮いて前へ運ばれるタイミングで折りたたむ
+      R.elbowL.rotation.x += Math.max(0, Math.cos(phFL)) * 0.7 * s;
+      R.elbowR.rotation.x += Math.max(0, Math.cos(phFR)) * 0.7 * s;
+      // 後ろ足は対角の前足と同位相（左後=右前）
+      R.hipL.rotation.x += Math.sin(phFR) * 0.4 * s;
+      R.hipR.rotation.x += Math.sin(phFL) * 0.4 * s;
+      R.kneeL.rotation.x += Math.max(0, Math.cos(phFR)) * 0.5 * s;
+      R.kneeR.rotation.x += Math.max(0, Math.cos(phFL)) * 0.5 * s;
+      // 体の上下動と左右の揺れ
+      R.rig.position.y += Math.abs(Math.sin(w)) * 0.035 * s;
+      R.rig.rotation.z = Math.sin(w) * 0.04 * s;
+    } else {
+      R.rig.rotation.z *= 0.9; // 歩き終わりは揺れを減衰
     }
   }
 
@@ -790,16 +959,13 @@
   const targetWorld = new THREE.Vector3(); // 現在の目標ワールド座標
   let groundY = 0;                         // 影を置く地面の高さ（ジャンプ分は含めない）
   let facing = 1;                          // 進行方向（+1 右 / -1 左）
-
-  // 移動トランジションの状態
-  let trans = { active: false };
+  let trans = { active: false };           // 移動トランジションの状態
 
   function isMobile() { return window.innerWidth <= CONFIG.MOBILE_BREAKPOINT; }
 
   // z=0 平面での可視サイズ
   function visibleSize() {
-    const dist = CONFIG.CAMERA.z;
-    const vH = 2 * Math.tan(THREE.MathUtils.degToRad(CONFIG.CAMERA.fov) / 2) * dist;
+    const vH = 2 * Math.tan(THREE.MathUtils.degToRad(CONFIG.CAMERA.fov) / 2) * CONFIG.CAMERA.z;
     return { w: vH * camera.aspect, h: vH };
   }
 
@@ -809,7 +975,6 @@
     const n = list[index] || list[0];
     const { w, h } = visibleSize();
     targetWorld.set(n.x * (w / 2) * CONFIG.EDGE_FACTOR, n.y * (h / 2) * CONFIG.EDGE_FACTOR, 0);
-    // スマホ時はスケールも調整
     cat.scale.setScalar((isMobile() ? CONFIG.MOBILE_SCALE : 1) * CONFIG.CAT_SCALE);
   }
 
@@ -845,7 +1010,7 @@
   // updateCatForScroll(): 毎フレーム、移動トランジションを進める
   function updateCatForScroll(time) {
     if (!trans.active) {
-      // 静止中：目標位置へゆっくり微追従（リサイズ後のズレ吸収）
+      // 静止中: 目標位置へゆっくり微追従（リサイズ後のズレ吸収）
       cat.position.x = lerp(cat.position.x, targetWorld.x, 0.05);
       cat.position.y = lerp(cat.position.y, targetWorld.y, 0.05);
       groundY = targetWorld.y;
@@ -855,7 +1020,6 @@
     if (p > 1) p = 1;
     const e = easeInOut(p);
 
-    // 水平・垂直の基本移動
     cat.position.x = lerp(trans.from.x, trans.to.x, e);
     const baseY = lerp(trans.from.y, trans.to.y, e);
     groundY = baseY;
@@ -863,10 +1027,15 @@
     if (trans.type === 'jump') {
       // 放物線で持ち上げる
       cat.position.y = baseY + CONFIG.JUMP_HEIGHT * 4 * p * (1 - p);
-      // フェーズごとにポーズを切り替え（沈み込み→跳躍→着地）
+      // フェーズ: 沈み込み → 跳躍 → 着地
       if (p < 0.16 && trans.phase < 0) { setCatPose('crouch'); trans.phase = 0; }
       else if (p >= 0.16 && p < 0.80 && trans.phase < 1) { setCatPose('jump'); trans.phase = 1; }
       else if (p >= 0.80 && trans.phase < 2) { setCatPose('land'); trans.phase = 2; }
+      // 空中では体の傾きを「上向き→下向き」へ連続変化させ、放物線に沿わせる
+      if (trans.phase === 1) {
+        const airP = Math.min(Math.max((p - 0.16) / 0.64, 0), 1);
+        poseTarget.bodyPitch = lerp(-0.34, 0.20, airP);
+      }
     } else {
       cat.position.y = baseY;
     }
@@ -915,20 +1084,22 @@
   const clock = new THREE.Clock();
   function animate() {
     requestAnimationFrame(animate);
-    const time = clock.getElapsedTime();
     const dt = Math.min(clock.getDelta(), 0.05);
+    const time = clock.elapsedTime;
 
-    updateCatForScroll(time);  // 移動・ジャンプ
-    applyPose();               // 基準ポーズを反映
-    updateCatAnimation(time, dt); // 揺れ・まばたきを加算
+    updateCatForScroll(time);     // 移動・ジャンプ
+    applyPose();                  // 基準ポーズを反映
+    updateCatAnimation(time, dt); // 揺れ・まばたき・歩行を加算
 
-    // 進行方向へ体をわずかに向ける（3/4ビュー）＋ゆるい揺らぎ
-    const targetYaw = -0.32 * facing + Math.sin(time * 0.4) * 0.05;
-    cat.rotation.y = lerp(cat.rotation.y, targetYaw, 0.05);
+    // 体の向き: 移動中は進行方向へ、静止中はやや正面寄りの3/4ビュー
+    const desiredYaw = trans.active
+      ? facing * (trans.type === 'walk' ? 0.95 : 0.6)
+      : facing * 0.25 + Math.sin(time * 0.4) * 0.04;
+    cat.rotation.y = lerp(cat.rotation.y, desiredYaw, 0.06);
 
     // 接地影を足元へ追従（ジャンプで浮くほど小さく薄く）
     const lift = Math.max(0, cat.position.y - groundY);
-    shadowMesh.position.set(cat.position.x, groundY - 0.98 * cat.scale.x, -0.2);
+    shadowMesh.position.set(cat.position.x, groundY - 0.72 * cat.scale.x, -0.2);
     const s = cat.scale.x * (1 - lift * 0.35);
     shadowMesh.scale.set(Math.max(0.2, s), Math.max(0.08, 0.34 * s), 1);
     shadowMat.uniforms.uOpacity.value = 0.28 * Math.max(0.1, 1 - lift * 0.5);
