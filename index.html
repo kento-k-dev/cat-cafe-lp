@@ -327,9 +327,15 @@
 
     // 毛並みテクスチャ
     FUR: {
-      SIZE: 512,      // テクスチャ解像度
-      STREAKS: 5200,  // 毛のストローク本数（多いほど細かい毛並み）
-      BUMP: 0.02,     // 毛の凹凸の強さ
+      STREAKS: 7000,  // 毛のストローク本数（多いほど細かい毛並み）
+      BUMP: 0.015,    // 毛の凹凸の強さ
+    },
+
+    /* 茶トラ白の縞模様 */
+    TABBY: {
+      STRIPE_GAP: 78,      // 縞の間隔(px) 小さいほど縞が多い
+      STRIPE_WIDTH: 30,    // 縞の太さ(px)
+      STRIPE_ALPHA: 0.6,   // 縞の濃さ
     },
 
     /* 各セクションでの猫の位置（画面内の正規化座標）
@@ -364,19 +370,20 @@
     /* セクションへの入り方のヒント（'jump' で強制ジャンプ, それ以外は距離で自動判定）*/
     SECTION_ENTRY: ['none', 'jump', 'walk', 'walk', 'walk', 'jump'],
 
-    // 猫の配色（セミリアルな「クリーム白」）
+    // 猫の配色（茶トラ白 = 参考画像に合わせたオレンジ×白）
     COLORS: {
-      furMain:  0xe9dcc3, // 体のベース（クリーム）
-      furBelly: 0xf8f0e1, // お腹・胸・口元（明るめ）
-      furBack:  0xd9c5a2, // 背中・後ろ足（少し濃い）
-      earInner: 0xe3a49c, // 耳の内側（ピンク）
-      nose:     0xd88b83, // 鼻
-      paw:      0xe4d5b8, // 足先
-      iris:     0x94a85e, // 目の虹彩（グリーン）
-      pupil:    0x241f1a, // 瞳孔
-      mouth:    0x9c8468, // 口元ライン
-      whisker:  0xfdfaf2, // ひげ
-      shadow:   0x5b4632, // 接地影
+      furOrange: '#dd8e3c', // 体のオレンジ
+      furStripe: '#b8651f', // 縞の濃いオレンジ
+      furWhite:  '#f6efe2', // 白い部分（マズル・胸・お腹・足先）
+      tailOrange: 0xd9822f, // しっぽのオレンジ帯
+      tailCream:  0xf0e0c5, // しっぽのクリーム帯
+      earInner:  0xe89a90,  // 耳の内側（ピンク）
+      nose:      0xdb8f86,  // 鼻（ピンク）
+      eyeAmber:  0x9c6a24,  // 目の虹彩（琥珀色）
+      pupil:     0x2a1d12,  // 瞳孔（濃い焦げ茶）
+      mouth:     0x9c8468,  // 口元ライン
+      whisker:   0xfdfaf2,  // ひげ
+      shadow:    0x5b4632,  // 接地影
     },
   };
 
@@ -399,12 +406,12 @@
   camera.lookAt(0, 0, 0);
 
   /* ---- ライト設定（毛並みの凹凸が出るよう、キーライトを強めに）---- */
-  const ambient = new THREE.AmbientLight(0xfff4e8, 0.62);
+  const ambient = new THREE.AmbientLight(0xfff4e8, 0.7);
   scene.add(ambient);
-  const keyLight = new THREE.DirectionalLight(0xfff1df, 1.15); // メイン光（右上前）
+  const keyLight = new THREE.DirectionalLight(0xfff1df, 1.1);  // メイン光（右上前）
   keyLight.position.set(3.5, 5, 4);
   scene.add(keyLight);
-  const fillLight = new THREE.DirectionalLight(0xdfe8ff, 0.32); // 反対側の弱い補助光
+  const fillLight = new THREE.DirectionalLight(0xdfe8ff, 0.3); // 反対側の弱い補助光
   fillLight.position.set(-4, 1.5, 2);
   scene.add(fillLight);
   const rimLight = new THREE.DirectionalLight(0xffd9a8, 0.5);  // 輪郭を出すリム光（後ろ）
@@ -432,73 +439,128 @@
   }
 
   /* ================================================================
-     毛並みテクスチャ（外部画像を使わず Canvas で手続き生成）
-     - 明暗の細いストロークを大量に描いて毛の流れを作る
-     - カラーマップ兼バンプマップとして使う（グレースケール基調で
-       マテリアルの color により部位ごとに色付けされる）
+     毛並み・茶トラ模様テクスチャ（外部画像なし / Canvas手続き生成）
      ================================================================ */
-  function makeFurTexture() {
-    const size = CONFIG.FUR.SIZE;
-    const cv = document.createElement('canvas');
-    cv.width = cv.height = size;
-    const ctx = cv.getContext('2d');
-
-    // ベース（ほぼ白: マテリアル色をそのまま活かす）
-    ctx.fillStyle = '#e6e2da';
-    ctx.fillRect(0, 0, size, size);
-
-    // 毛のストローク（縦方向 = 体の前後方向に流れる）
+  // 細い毛ストロークを大量に重ねて「毛の流れ」を作る共通処理
+  function addFurStreaks(ctx, size, n, darkRGB, lightRGB) {
     ctx.lineWidth = 1;
-    for (let i = 0; i < CONFIG.FUR.STREAKS; i++) {
+    for (let i = 0; i < n; i++) {
       const x = Math.random() * size;
       const y = Math.random() * size;
       const len = 5 + Math.random() * 12;
       const ang = Math.PI / 2 + (Math.random() - 0.5) * 0.85; // ほぼ縦＋ゆらぎ
-      const a = 0.05 + Math.random() * 0.1;
+      const a = 0.05 + Math.random() * 0.09;
       ctx.strokeStyle = Math.random() < 0.5
-        ? `rgba(84, 70, 52, ${a})`     // 濃い毛
-        : `rgba(255, 252, 244, ${a})`; // 明るい毛
+        ? `rgba(${darkRGB}, ${a})` : `rgba(${lightRGB}, ${a})`;
       ctx.beginPath();
       ctx.moveTo(x, y);
-      // わずかにカーブさせて毛らしく
       const mx = x + Math.cos(ang) * len * 0.5 + (Math.random() - 0.5) * 3;
       const my = y + Math.sin(ang) * len * 0.5;
       ctx.quadraticCurveTo(mx, my, x + Math.cos(ang) * len, y + Math.sin(ang) * len);
       ctx.stroke();
     }
+  }
 
+  // 茶トラの縞（体に巻き付く方向 = 横帯を波打たせて描く）
+  function addTabbyStripes(ctx, size) {
+    const T = CONFIG.TABBY;
+    ctx.strokeStyle = CONFIG.COLORS.furStripe;
+    for (let y = T.STRIPE_GAP * 0.5; y < size; y += T.STRIPE_GAP) {
+      ctx.globalAlpha = T.STRIPE_ALPHA * (0.8 + Math.random() * 0.4);
+      ctx.lineWidth = T.STRIPE_WIDTH * (0.7 + Math.random() * 0.6);
+      ctx.beginPath();
+      for (let x = -20; x <= size + 20; x += 28) {
+        const yy = y + Math.sin(x * 0.02 + y * 0.7) * 14 + (Math.random() - 0.5) * 5;
+        if (x <= 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function canvasToTexture(cv) {
     const tex = new THREE.CanvasTexture(cv);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(2, 2);
     tex.encoding = THREE.sRGBEncoding;
     tex.anisotropy = 4;
     return tex;
   }
 
+  // 胴体用: オレンジ＋縞＋「白いお腹」(UVのuが0.55〜0.95が体の下半分)
+  function makeBodyTexture() {
+    const size = 1024;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = size;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = CONFIG.COLORS.furOrange;
+    ctx.fillRect(0, 0, size, size);
+    addTabbyStripes(ctx, size);
+    // 白いお腹: 横方向グラデーションで下半分だけ白く（縞の上に重ねて隠す）
+    const g = ctx.createLinearGradient(0, 0, size, 0);
+    const W = CONFIG.COLORS.furWhite;
+    g.addColorStop(0.00, W + '00');
+    g.addColorStop(0.50, W + '00');
+    g.addColorStop(0.60, W + 'ff');
+    g.addColorStop(0.90, W + 'ff');
+    g.addColorStop(1.00, W + '00');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    addFurStreaks(ctx, size, CONFIG.FUR.STREAKS, '90,60,30', '255,248,235');
+    return canvasToTexture(cv);
+  }
+
+  // 頭・後ろ足・お尻用: 全面オレンジ＋縞
+  function makeOrangeTexture() {
+    const size = 512;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = size;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = CONFIG.COLORS.furOrange;
+    ctx.fillRect(0, 0, size, size);
+    addTabbyStripes(ctx, size);
+    addFurStreaks(ctx, size, CONFIG.FUR.STREAKS * 0.5, '90,60,30', '255,248,235');
+    return canvasToTexture(cv);
+  }
+
+  // マズル・胸・足先用: 白い毛
+  function makeWhiteTexture() {
+    const size = 512;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = size;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = CONFIG.COLORS.furWhite;
+    ctx.fillRect(0, 0, size, size);
+    addFurStreaks(ctx, size, CONFIG.FUR.STREAKS * 0.5, '150,130,105', '255,255,250');
+    return canvasToTexture(cv);
+  }
+
   /* ================================================================
-     createCatModel() — セミリアルな猫を組み立てる
+     createCatModel() — 茶トラ白のセミリアル猫を組み立てる
      - forward(顔の向き) = +Z / up = +Y
-     - 胴体: 背骨カーブに沿ったロフト形状（曲線的なボディライン）
+     - 胴体: 背骨カーブに沿ったロフト形状（オレンジ背中×白腹）
      - 足: 肩/肘・股関節/膝 の2関節構造（歩行・ジャンプで曲がる）
      - 動かすパーツは refs に保持しておく
      ================================================================ */
   function createCatModel() {
     const C = CONFIG.COLORS;
-    const furTex = makeFurTexture();
+    const texBody   = makeBodyTexture();
+    const texOrange = makeOrangeTexture();
+    const texWhite  = makeWhiteTexture();
 
-    // マテリアル（毛並みテクスチャ＋バンプで質感を出す / 部位で色を変える）
-    const furOpts = { map: furTex, bumpMap: furTex, bumpScale: CONFIG.FUR.BUMP, roughness: 0.92, metalness: 0 };
-    const matMain  = new THREE.MeshStandardMaterial(Object.assign({ color: C.furMain }, furOpts));
-    const matBelly = new THREE.MeshStandardMaterial(Object.assign({ color: C.furBelly }, furOpts));
-    const matBack  = new THREE.MeshStandardMaterial(Object.assign({ color: C.furBack }, furOpts));
-    const matPaw   = new THREE.MeshStandardMaterial(Object.assign({ color: C.paw }, furOpts));
-    const matEarIn = new THREE.MeshStandardMaterial({ color: C.earInner, roughness: 0.8 });
-    const matNose  = new THREE.MeshStandardMaterial({ color: C.nose, roughness: 0.55 });
-    const matIris  = new THREE.MeshStandardMaterial({ color: C.iris, roughness: 0.3, emissive: 0x1b2408, emissiveIntensity: 0.25 });
-    const matPupil = new THREE.MeshStandardMaterial({ color: C.pupil, roughness: 0.25 });
-    const matHi    = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const matWhisk = new THREE.MeshBasicMaterial({ color: C.whisker });
-    const matMouth = new THREE.MeshStandardMaterial({ color: C.mouth, roughness: 0.7 });
+    // マテリアル（テクスチャがフルカラーなので color は白 = そのまま表示）
+    const std = (opt) => new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.93, metalness: 0 }, opt));
+    const matBody   = std({ map: texBody,   bumpMap: texBody,   bumpScale: CONFIG.FUR.BUMP });
+    const matOrange = std({ map: texOrange, bumpMap: texOrange, bumpScale: CONFIG.FUR.BUMP });
+    const matWhite  = std({ map: texWhite,  bumpMap: texWhite,  bumpScale: CONFIG.FUR.BUMP });
+    const matTailA  = std({ color: C.tailOrange, bumpMap: texOrange, bumpScale: CONFIG.FUR.BUMP }); // しっぽオレンジ帯
+    const matTailB  = std({ color: C.tailCream,  bumpMap: texWhite,  bumpScale: CONFIG.FUR.BUMP }); // しっぽクリーム帯
+    const matEarIn  = std({ color: C.earInner, roughness: 0.8 });
+    const matNose   = std({ color: C.nose, roughness: 0.45 });
+    const matEye    = std({ color: C.eyeAmber, roughness: 0.15, emissive: 0x241203, emissiveIntensity: 0.4 });
+    const matPupil  = std({ color: C.pupil, roughness: 0.15 });
+    const matHi     = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const matWhisk  = new THREE.MeshBasicMaterial({ color: C.whisker });
+    const matMouth  = std({ color: C.mouth, roughness: 0.7 });
 
     const cat = new THREE.Group();   // 外側: 移動・ジャンプで動かす
     const rig = new THREE.Group();   // 内側: ポーズ（沈み込み・前傾・伸び）を付ける
@@ -507,7 +569,7 @@
 
     /* ---- 胴体（背骨カーブに沿ったロフト = 曲線的なボディライン）------
        尻(-z)→胸(+z)へ背骨カーブを引き、楕円リングを並べて面を張る。
-       お腹側は中央付近で少しふくらませる。 */
+       UV: u=リング一周（下半分が白腹に対応）, v=背骨方向（縞が体に巻く） */
     function makeTorsoGeometry() {
       const spine = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0, 0.02, -0.80), // 尻
@@ -530,7 +592,7 @@
           const sy = Math.sin(th);
           const r2 = sy < 0 ? ry + belly : ry; // 下半分だけ膨らませる
           pos.push(Math.cos(th) * rx, sy * r2 + c.y, c.z);
-          uv.push(j / SIDES, t * 2);
+          uv.push(j / SIDES, t);
         }
       }
       for (let i = 0; i < RINGS - 1; i++) {
@@ -546,80 +608,89 @@
       g.computeVertexNormals();
       return g;
     }
-    const torso = new THREE.Mesh(makeTorsoGeometry(), matMain);
+    const torso = new THREE.Mesh(makeTorsoGeometry(), matBody);
     rig.add(torso);
 
-    // ロフトの端を丸く塞ぐ: お尻・胸のふくらみ
-    const rump = makeEllipsoid(0.31, 0.33, 0.28, matBack);
+    // ロフトの端を丸く塞ぐ: お尻（オレンジ縞）・胸（白）
+    const rump = makeEllipsoid(0.31, 0.33, 0.28, matOrange);
     rump.position.set(0, 0.03, -0.76);
     rig.add(rump);
-    const chestCap = makeEllipsoid(0.27, 0.34, 0.22, matBelly);
+    const chestCap = makeEllipsoid(0.27, 0.34, 0.22, matWhite);
     chestCap.position.set(0, 0.02, 0.64);
     rig.add(chestCap);
 
-    // 首（頭と胴の間のつなぎ）
-    const neck = makeEllipsoid(0.22, 0.28, 0.24, matMain);
+    // 首（白い胸につながる）
+    const neck = makeEllipsoid(0.22, 0.28, 0.24, matWhite);
     neck.position.set(0, 0.28, 0.58);
     rig.add(neck);
 
-    /* ---- 頭（横長＋奥行き / 頬・鼻先のふくらみ）---------------------- */
+    /* ---- 頭（丸め＋奥行き / 上半分オレンジ縞・口まわり白）------------ */
     const head = new THREE.Group();
     head.position.set(0, 0.56, 0.74);
-    head.scale.setScalar(0.92);
     rig.add(head);
     refs.head = head;
 
-    const skull = makeEllipsoid(0.46, 0.42, 0.44, matMain);
+    const skull = makeEllipsoid(0.46, 0.42, 0.44, matOrange);
     head.add(skull);
-    const forehead = makeEllipsoid(0.40, 0.34, 0.34, matMain);
+    const forehead = makeEllipsoid(0.40, 0.34, 0.34, matOrange);
     forehead.position.set(0, 0.14, 0.06);
     head.add(forehead);
 
-    // 頬（ウィスカーパッド = 口元の左右のふくらみ）
-    const cheekL = makeEllipsoid(0.20, 0.17, 0.18, matBelly);
-    cheekL.position.set(-0.20, -0.14, 0.30);
+    // 頬（ウィスカーパッド = 白いふくらみ）
+    const cheekL = makeEllipsoid(0.21, 0.18, 0.19, matWhite);
+    cheekL.position.set(-0.20, -0.15, 0.30);
     head.add(cheekL);
     const cheekR = cheekL.clone();
     cheekR.position.x = 0.20;
     head.add(cheekR);
 
-    // 鼻先（マズル: 少し前に出す）
-    const muzzle = makeEllipsoid(0.20, 0.15, 0.16, matBelly);
-    muzzle.position.set(0, -0.12, 0.40);
+    // 鼻先（マズル: 白 / 少し前に出す）
+    const muzzle = makeEllipsoid(0.21, 0.16, 0.17, matWhite);
+    muzzle.position.set(0, -0.13, 0.40);
     head.add(muzzle);
+    // あご（白）
+    const chin = makeEllipsoid(0.13, 0.10, 0.12, matWhite);
+    chin.position.set(0, -0.28, 0.34);
+    head.add(chin);
 
-    // 鼻（小さな逆三角）
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.09, 4), matNose);
+    // 鼻（ピンクの小さな逆三角）
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.09, 4), matNose);
     nose.rotation.x = Math.PI;
     nose.rotation.y = Math.PI / 4;
-    nose.position.set(0, -0.04, 0.52);
+    nose.position.set(0, -0.05, 0.53);
     head.add(nose);
 
     // 口元ライン（鼻下の縦線 → 左右へ短く）
     const mouthV = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.08, 6), matMouth);
-    mouthV.position.set(0, -0.15, 0.50);
+    mouthV.position.set(0, -0.15, 0.52);
     head.add(mouthV);
     [-1, 1].forEach(s => {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 6), matMouth);
       m.rotation.z = Math.PI / 2;
       m.rotation.y = s * 0.5;
-      m.position.set(s * 0.06, -0.19, 0.48);
+      m.position.set(s * 0.06, -0.19, 0.50);
       head.add(m);
     });
 
-    /* ---- 目（縦長の瞳孔・虹彩・ハイライト / まばたき用グループ）------ */
+    /* ---- 目（参考画像のような大きな琥珀色の目 / まばたき用グループ）-- */
     function makeEye(side) {
       const eye = new THREE.Group();
-      eye.position.set(side * 0.21, 0.02, 0.36);
-      eye.rotation.y = side * -0.15;
-      const ball = makeEllipsoid(0.105, 0.125, 0.085, matIris, 16); // 眼球（少し縦長）
+      eye.position.set(side * 0.19, 0.05, 0.37);
+      eye.rotation.y = side * -0.12;
+      // 眼球（琥珀色 / 大きめ・少し縦長）
+      const ball = makeEllipsoid(0.135, 0.148, 0.10, matEye, 18);
       eye.add(ball);
-      const pupil = makeEllipsoid(0.042, 0.10, 0.05, matPupil, 12); // 縦長の瞳孔
-      pupil.position.z = 0.055;
+      // 瞳孔（大きく丸い焦げ茶 = 参考画像の目）
+      const pupil = makeEllipsoid(0.078, 0.09, 0.05, matPupil, 14);
+      pupil.position.z = 0.062;
       eye.add(pupil);
-      const hi = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), matHi); // ハイライト
-      hi.position.set(side * 0.03 + 0.02, 0.05, 0.1);
+      // ハイライト（大小2つで潤んだ目に）
+      const hi = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), matHi);
+      hi.position.set(side * 0.03 + 0.03, 0.06, 0.1);
       eye.add(hi);
+      const hi2 = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), matHi);
+      hi2.position.set(-side * 0.03, -0.04, 0.105);
+      eye.add(hi2);
       return eye;
     }
     const eyeL = makeEye(-1); head.add(eyeL);
@@ -632,7 +703,7 @@
       ear.position.set(side * 0.28, 0.34, 0.02);
       ear.rotation.z = side * -0.30;   // 外側へ倒す
       ear.rotation.x = -0.12;          // 少し前傾
-      const outer = new THREE.Mesh(new THREE.ConeGeometry(0.20, 0.42, 5), matMain);
+      const outer = new THREE.Mesh(new THREE.ConeGeometry(0.20, 0.42, 5), matOrange);
       outer.scale.set(1, 1, 0.55);     // 前後に潰して厚みのある三角に
       ear.add(outer);
       const inner = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.30, 5), matEarIn);
@@ -647,7 +718,6 @@
     refs.earBaseX = -0.12;
 
     /* ---- ひげ（左右3本ずつ / ベジェ曲線チューブで自然なカーブ）------- */
-    // droop: 先端の垂れ具合（下の段ほど垂れる）
     const whiskerRows = [
       { y: -0.06, droop: -0.02 },
       { y: -0.11, droop: -0.09 },
@@ -664,24 +734,24 @@
       });
     });
 
-    /* ---- 前足（肩・肘の2関節 / 歩行・着地で曲がる）------------------ */
+    /* ---- 前足（肩・肘の2関節 / 上腕オレンジ・肘から下は白い靴下）----- */
     function makeFrontLeg(side) {
       const shoulder = new THREE.Group();            // 肩関節（回転軸）
       shoulder.position.set(side * 0.22, 0.10, 0.46);
-      const shoulderBall = makeEllipsoid(0.14, 0.16, 0.15, matMain); // 肩の筋肉
+      const shoulderBall = makeEllipsoid(0.15, 0.17, 0.16, matOrange); // 肩の筋肉
       shoulder.add(shoulderBall);
-      const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.075, 0.36, 12), matMain); // 上腕
+      const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.085, 0.36, 12), matOrange); // 上腕
       upper.position.y = -0.18;
       shoulder.add(upper);
       const elbow = new THREE.Group();               // 肘関節（回転軸）
       elbow.position.y = -0.36;
       shoulder.add(elbow);
-      const elbowBall = new THREE.Mesh(new THREE.SphereGeometry(0.078, 12, 12), matMain);
+      const elbowBall = new THREE.Mesh(new THREE.SphereGeometry(0.088, 12, 12), matWhite);
       elbow.add(elbowBall);
-      const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.05, 0.34, 12), matMain); // 前腕
+      const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.06, 0.34, 12), matWhite); // 前腕（白）
       lower.position.y = -0.17;
       elbow.add(lower);
-      const paw = makeEllipsoid(0.095, 0.065, 0.14, matPaw); // 足先
+      const paw = makeEllipsoid(0.105, 0.07, 0.15, matWhite); // 足先（白）
       paw.position.set(0, -0.35, 0.04);
       elbow.add(paw);
       return { shoulder, elbow };
@@ -691,22 +761,22 @@
     refs.shoulderL = flL.shoulder; refs.elbowL = flL.elbow;
     refs.shoulderR = flR.shoulder; refs.elbowR = flR.elbow;
 
-    /* ---- 後ろ足（股関節・膝の2関節 / 太もものボリューム）------------- */
+    /* ---- 後ろ足（股関節・膝の2関節 / 太ももオレンジ縞・足先白）------- */
     function makeBackLeg(side) {
       const hip = new THREE.Group();                 // 股関節（回転軸）
       hip.position.set(side * 0.26, 0.04, -0.54);
-      const thigh = makeEllipsoid(0.16, 0.27, 0.23, matBack); // 太もも
+      const thigh = makeEllipsoid(0.17, 0.28, 0.24, matOrange); // 太もも
       thigh.position.set(side * 0.03, -0.08, 0.01);
       hip.add(thigh);
       const knee = new THREE.Group();                // 膝関節（回転軸）
       knee.position.set(0, -0.28, 0.03);
       hip.add(knee);
-      const kneeBall = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 12), matMain);
+      const kneeBall = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 12), matOrange);
       knee.add(kneeBall);
-      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.052, 0.34, 12), matMain); // すね
+      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.058, 0.34, 12), matWhite); // すね（白い靴下）
       shin.position.y = -0.17;
       knee.add(shin);
-      const paw = makeEllipsoid(0.105, 0.07, 0.15, matPaw); // 足先
+      const paw = makeEllipsoid(0.11, 0.075, 0.16, matWhite); // 足先（白）
       paw.position.set(0, -0.35, 0.05);
       knee.add(paw);
       return { hip, knee };
@@ -716,7 +786,7 @@
     refs.hipL = blL.hip; refs.kneeL = blL.knee;
     refs.hipR = blR.hip; refs.kneeR = blR.knee;
 
-    /* ---- しっぽ（テーパーした分割チェーン / 根元の揺れが先端へ伝わる）-- */
+    /* ---- しっぽ（テーパーチェーン / オレンジ×クリームの縞）----------- */
     const TAIL_SEGS = 10;
     const tailRoot = new THREE.Group();
     tailRoot.position.set(0, 0.06, -0.82);
@@ -729,12 +799,13 @@
       if (i > 0) seg.position.z = -segLen;
       const rTop = 0.085 - i * 0.006;
       const rBot = 0.085 - (i + 1) * 0.006;
-      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, segLen, 10), matMain);
+      // 2セグメントごとにオレンジ/クリームを切り替えて縞にする
+      const mat = (i % 4 < 2) ? matTailA : matTailB;
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, segLen, 10), mat);
       mesh.rotation.x = Math.PI / 2;
       mesh.position.z = -segLen / 2;
       seg.add(mesh);
-      // 節を球で埋めて滑らかなカーブに見せる
-      const joint = new THREE.Mesh(new THREE.SphereGeometry(rTop, 10, 10), matMain);
+      const joint = new THREE.Mesh(new THREE.SphereGeometry(rTop, 10, 10), mat);
       seg.add(joint);
       // 根元は持ち上げ、中間から先はやや下げて自然な弧を作る
       const baseX = i < 3 ? -0.35 : 0.14;
