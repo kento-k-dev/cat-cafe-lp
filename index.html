@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ねこと出会うカフェ | 家族になる出会いを、もっとやさしく。</title>
+
+  <!-- ============================================================
+       CSS: 温かみのあるペットショップLP
+       ベース: アイボリー / 薄ベージュ, アクセント: やわらかオレンジ,
+       文字: 濃いブラウン
+  ============================================================ -->
+  <style>
+    :root {
+      --color-bg:      #fbf6ee; /* アイボリー */
+      --color-bg-alt:  #f3e9d9; /* 薄いベージュ */
+      --color-accent:  #f2a25c; /* やわらかいオレンジ */
+      --color-accent-d:#e08a3d;
+      --color-text:    #4a3526; /* 濃いブラウン */
+      --color-text-mut:#7a6552;
+      --color-card:    #ffffff;
+      --radius:        20px;
+      --shadow:        0 14px 40px rgba(120, 90, 60, 0.12);
+      --maxw:          1100px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif;
+      color: var(--color-text);
+      background: var(--color-bg);
+      line-height: 1.9;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    /* 3D猫を描画するcanvas: 画面に固定し、テキスト操作を邪魔しない */
+    #cat-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 5;            /* コンテンツの上に猫を重ねる */
+      pointer-events: none;  /* クリックはページ側に通す */
+    }
+
+    /* セクション共通 */
+    .section {
+      position: relative;
+      z-index: 2;
+      padding: clamp(80px, 12vh, 140px) 24px;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .inner { width: 100%; max-width: var(--maxw); margin: 0 auto; }
+
+    .eyebrow {
+      display: inline-block;
+      font-size: 14px;
+      letter-spacing: 0.14em;
+      color: var(--color-accent-d);
+      font-weight: 700;
+      margin-bottom: 14px;
+    }
+    h1, h2 { line-height: 1.4; letter-spacing: 0.02em; }
+    h1 { font-size: clamp(30px, 6vw, 56px); }
+    h2 { font-size: clamp(26px, 4.5vw, 40px); margin-bottom: 16px; }
+    .lead { font-size: clamp(15px, 2vw, 19px); color: var(--color-text-mut); max-width: 40ch; }
+
+    /* CTAボタン */
+    .btn {
+      display: inline-block;
+      margin-top: 32px;
+      padding: 16px 40px;
+      background: var(--color-accent);
+      color: #fff;
+      font-weight: 700;
+      font-size: 17px;
+      border: none;
+      border-radius: 999px;
+      text-decoration: none;
+      cursor: pointer;
+      box-shadow: 0 10px 24px rgba(242, 162, 92, 0.4);
+      transition: transform 0.2s ease, background 0.2s ease;
+    }
+    .btn:hover { transform: translateY(-3px); background: var(--color-accent-d); }
+
+    /* --- ヒーロー --- */
+    #hero { background: linear-gradient(160deg, #fdf9f2 0%, #f6ecdc 100%); }
+    #hero .inner { max-width: var(--maxw); }
+    #hero .hero-copy { max-width: 55%; }
+
+    /* --- カード共通レイアウト --- */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 24px;
+      margin-top: 44px;
+    }
+    .card {
+      background: var(--color-card);
+      border-radius: var(--radius);
+      padding: 32px 26px;
+      box-shadow: var(--shadow);
+    }
+    .card .emoji { font-size: 40px; }
+    .card h3 { font-size: 20px; margin: 12px 0 8px; }
+    .card p { color: var(--color-text-mut); font-size: 15px; }
+
+    /* おすすめの子猫: 名前タグ */
+    .tag {
+      display: inline-block;
+      font-size: 13px;
+      color: var(--color-accent-d);
+      background: var(--color-bg-alt);
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-top: 10px;
+    }
+
+    /* 安心サポート */
+    #support { background: var(--color-bg-alt); }
+
+    /* お店のこだわり: 見出し横にスペースを空ける */
+    #commitment .inner { display: grid; grid-template-columns: 1fr 1.2fr; gap: 40px; align-items: center; }
+    #commitment ul { list-style: none; margin-top: 10px; }
+    #commitment li {
+      background: var(--color-card);
+      border-radius: 16px;
+      padding: 18px 22px;
+      margin-bottom: 14px;
+      box-shadow: var(--shadow);
+      font-weight: 600;
+    }
+    #commitment li span { display: block; font-weight: 400; font-size: 14px; color: var(--color-text-mut); margin-top: 4px; }
+
+    /* お客様の声: 吹き出し */
+    #voices { background: var(--color-bg-alt); }
+    .bubble {
+      background: var(--color-card);
+      border-radius: 18px;
+      padding: 26px 24px;
+      box-shadow: var(--shadow);
+      position: relative;
+    }
+    .bubble::after {
+      content: "";
+      position: absolute;
+      left: 34px; bottom: -14px;
+      border-width: 14px 12px 0 0;
+      border-style: solid;
+      border-color: var(--color-card) transparent transparent transparent;
+    }
+    .bubble p { font-size: 15px; }
+    .bubble .who { margin-top: 16px; font-size: 13px; color: var(--color-accent-d); font-weight: 700; }
+
+    /* 最終CTA */
+    #cta { background: linear-gradient(160deg, #fdf3e6 0%, #f6e4cd 100%); text-align: center; }
+    #cta .inner { max-width: 640px; }
+    #cta .lead { margin: 0 auto; }
+
+    footer { text-align: center; padding: 40px 24px; color: var(--color-text-mut); font-size: 13px; position: relative; z-index: 2; }
+
+    /* ============ レスポンシブ ============ */
+    @media (max-width: 768px) {
+      .section { padding: 72px 20px; }
+      #hero .hero-copy { max-width: 100%; }
+      .grid { grid-template-columns: 1fr; }
+      #commitment .inner { grid-template-columns: 1fr; }
+      /* スマホでは猫と重ならないよう本文に下余白を追加 */
+      .hero-copy, #cta .inner { padding-bottom: 30vh; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 3D猫の描画キャンバス -->
+  <canvas id="cat-canvas"></canvas>
+
+  <!-- ============ 1. ヒーロー ============ -->
+  <section class="section" id="hero" data-cat="0">
+    <div class="inner">
+      <div class="hero-copy">
+        <span class="eyebrow">CAT CAFE &amp; ADOPTION</span>
+        <h1>家族になる出会いを、<br>もっとやさしく。</h1>
+        <p class="lead">健康管理からお迎え後の相談まで、安心して迎えられる猫カフェです。</p>
+        <a href="#cta" class="btn">見学予約する</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 2. おすすめの子猫 ============ -->
+  <section class="section" id="kittens" data-cat="1">
+    <div class="inner">
+      <span class="eyebrow">RECOMMEND</span>
+      <h2>おすすめの子猫たち</h2>
+      <div class="grid">
+        <div class="card">
+          <div class="emoji">🐱</div>
+          <h3>マンチカン</h3>
+          <p>短い足でぽてぽて歩く姿が人気。</p>
+          <span class="tag">おっとりした性格</span>
+        </div>
+        <div class="card">
+          <div class="emoji">🐈</div>
+          <h3>スコティッシュフォールド</h3>
+          <p>まん丸の目とたれ耳が魅力。</p>
+          <span class="tag">人なつっこい性格</span>
+        </div>
+        <div class="card">
+          <div class="emoji">🐈‍⬛</div>
+          <h3>アメリカンショートヘア</h3>
+          <p>好奇心いっぱいで元気いっぱい。</p>
+          <span class="tag">遊ぶのが大好き</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 3. 安心サポート ============ -->
+  <section class="section" id="support" data-cat="2">
+    <div class="inner">
+      <span class="eyebrow">SUPPORT</span>
+      <h2>はじめてでも安心のサポート</h2>
+      <div class="grid">
+        <div class="card">
+          <div class="emoji">🩺</div>
+          <h3>健康チェック</h3>
+          <p>専門スタッフが日々の健康状態をていねいに確認します。</p>
+        </div>
+        <div class="card">
+          <div class="emoji">💬</div>
+          <h3>飼育相談</h3>
+          <p>お迎え前の不安や疑問に、じっくりお答えします。</p>
+        </div>
+        <div class="card">
+          <div class="emoji">🏠</div>
+          <h3>お迎え後サポート</h3>
+          <p>暮らしが始まってからも、いつでもご相談いただけます。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 4. お店のこだわり ============ -->
+  <section class="section" id="commitment" data-cat="3">
+    <div class="inner">
+      <div>
+        <span class="eyebrow">OUR POLICY</span>
+        <h2>大切にしていること</h2>
+        <p class="lead">猫にとっても人にとっても、心地よい出会いの場を目指しています。</p>
+      </div>
+      <ul>
+        <li>清潔な環境<span>毎日の清掃と温度・湿度管理を徹底しています。</span></li>
+        <li>スタッフによる丁寧な説明<span>性格や飼育のポイントを分かりやすくお伝えします。</span></li>
+        <li>無理な販売をしない姿勢<span>ご家族のペースを一番に、じっくり選んでいただけます。</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ============ 5. お客様の声 ============ -->
+  <section class="section" id="voices" data-cat="4">
+    <div class="inner">
+      <span class="eyebrow">VOICE</span>
+      <h2>お迎えしたご家族の声</h2>
+      <div class="grid">
+        <div class="bubble">
+          <p>「はじめての猫でしたが、飼育相談のおかげで安心して迎えられました。」</p>
+          <div class="who">— 30代 ご夫婦</div>
+        </div>
+        <div class="bubble">
+          <p>「お迎え後も気軽に相談できて、心強かったです。」</p>
+          <div class="who">— 40代 ご家族</div>
+        </div>
+        <div class="bubble">
+          <p>「無理にすすめられず、納得して家族を迎えられました。」</p>
+          <div class="who">— 20代 一人暮らし</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 6. 最終CTA ============ -->
+  <section class="section" id="cta" data-cat="5">
+    <div class="inner">
+      <span class="eyebrow">RESERVATION</span>
+      <h2>まずは見学だけでも、お気軽に。</h2>
+      <p class="lead">気になる子がいる方も、まだ迷っている方も、まずはお気軽にご相談ください。</p>
+      <a href="#" class="btn">来店予約する</a>
+    </div>
+  </section>
+
+  <footer>© ねこと出会うカフェ — prototype</footer>
+
+  <!-- ============ ライブラリ (CDN) ============ -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
+
+  <script>
+  /* ================================================================
+     設定値 (CONFIG) — ここを触れば調整できます
+     ================================================================ */
+  const CONFIG = {
+    // 猫のサイズ（全体スケール）
+    CAT_SCALE: 1.0,
+
+    // カメラ設定
+    CAMERA: { fov: 45, z: 8 },
+
+    // アニメーション速度（0に近いほどゆっくり追従 / 1で即時）
+    LERP: 0.06,
+
+    // 猫の待機モーション
+    IDLE_BOB: 0.08,     // 上下の揺れ幅
+    IDLE_SPEED: 1.6,    // 揺れの速さ
+
+    /* 各セクションでの猫の位置（画面内の正規化座標）
+       x: -1(左端) 〜 1(右端), y: -1(下) 〜 1(上)
+       セクションの順番と data-cat の番号が対応しています。 */
+    POSITIONS_DESKTOP: [
+      { x:  0.52, y: -0.12 }, // 0 ヒーロー: 右側に座る
+      { x: -0.45, y: -0.18 }, // 1 おすすめの子猫: カードの近く（左）
+      { x:  0.00, y: -0.28 }, // 2 安心サポート: ブロック近くで落ち着いて
+      { x:  0.42, y:  0.10 }, // 3 お店のこだわり: 見出し横あたり
+      { x: -0.42, y: -0.05 }, // 4 お客様の声: 吹き出しの横
+      { x:  0.34, y: -0.06 }, // 5 最終CTA: ボタンの横
+    ],
+
+    // スマホ時の設定（テキストと重ならないよう控えめ・下寄り）
+    POSITIONS_MOBILE: [
+      { x:  0.28, y: -0.34 },
+      { x: -0.22, y: -0.36 },
+      { x:  0.00, y: -0.36 },
+      { x:  0.22, y: -0.36 },
+      { x: -0.22, y: -0.36 },
+      { x:  0.18, y: -0.34 },
+    ],
+    MOBILE_BREAKPOINT: 768,
+    MOBILE_SCALE: 0.72,   // スマホでは猫を少し小さく
+
+    // 画面端に寄せすぎない余白係数（0.9で端の90%まで）
+    EDGE_FACTOR: 0.82,
+  };
+
+  /* ================================================================
+     Three.js の初期化
+     ================================================================ */
+  const canvas = document.getElementById('cat-canvas');
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+
+  const scene = new THREE.Scene();
+
+  /* ---- カメラ設定 ---- */
+  const camera = new THREE.PerspectiveCamera(
+    CONFIG.CAMERA.fov,
+    window.innerWidth / window.innerHeight,
+    0.1, 100
+  );
+  camera.position.set(0, 0, CONFIG.CAMERA.z);
+
+  /* ---- ライト設定 ---- */
+  const ambient = new THREE.AmbientLight(0xffffff, 0.85);
+  scene.add(ambient);
+  const keyLight = new THREE.DirectionalLight(0xfff0e0, 0.9);
+  keyLight.position.set(3, 5, 6);
+  scene.add(keyLight);
+  const rimLight = new THREE.DirectionalLight(0xffd9a8, 0.4);
+  rimLight.position.set(-4, 2, 2);
+  scene.add(rimLight);
+
+  /* ================================================================
+     猫モデルの作成（Three.js 基本ジオメトリのみ / ローポリ風）
+     胴体・頭・耳・足・しっぽ・目・鼻・ひげ
+     ================================================================ */
+  function createCat() {
+    const cat = new THREE.Group();
+
+    // マテリアル
+    const furMat  = new THREE.MeshStandardMaterial({ color: 0xf4b06a, roughness: 0.9 }); // 毛（オレンジ系）
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x3a2a1e, roughness: 0.6 }); // 目・鼻
+    const pinkMat = new THREE.MeshStandardMaterial({ color: 0xe88a7d, roughness: 0.7 }); // 鼻先
+    const whiteMat= new THREE.MeshStandardMaterial({ color: 0xfff4e6, roughness: 0.9 }); // ひげ・お腹
+
+    // 胴体
+    const body = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 20), furMat);
+    body.scale.set(1.15, 0.95, 1.25);
+    body.position.y = 0.05;
+    cat.add(body);
+
+    // 頭
+    const head = new THREE.Group();
+    head.position.set(0, 0.95, 0.7);
+    cat.add(head);
+
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.72, 24, 20), furMat);
+    head.add(skull);
+
+    // 耳（三角錐）
+    const earGeo = new THREE.ConeGeometry(0.28, 0.5, 4);
+    const earL = new THREE.Mesh(earGeo, furMat);
+    earL.position.set(-0.38, 0.6, 0);
+    earL.rotation.z = -0.2;
+    head.add(earL);
+    const earR = earL.clone();
+    earR.position.x = 0.38;
+    earR.rotation.z = 0.2;
+    head.add(earR);
+
+    // 目
+    const eyeGeo = new THREE.SphereGeometry(0.1, 12, 12);
+    const eyeL = new THREE.Mesh(eyeGeo, darkMat);
+    eyeL.position.set(-0.26, 0.08, 0.62);
+    head.add(eyeL);
+    const eyeR = eyeL.clone();
+    eyeR.position.x = 0.26;
+    head.add(eyeR);
+
+    // 鼻
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 12), pinkMat);
+    nose.position.set(0, -0.12, 0.72);
+    nose.scale.set(1.3, 0.9, 0.8);
+    head.add(nose);
+
+    // ひげ（細い円柱）
+    const whiskerGeo = new THREE.CylinderGeometry(0.006, 0.006, 0.7, 6);
+    for (let side = -1; side <= 1; side += 2) {
+      for (let i = 0; i < 2; i++) {
+        const w = new THREE.Mesh(whiskerGeo, whiteMat);
+        w.rotation.z = Math.PI / 2;
+        w.position.set(side * 0.55, -0.1 + i * 0.14, 0.55);
+        w.rotation.y = side * 0.3;
+        head.add(w);
+      }
+    }
+
+    // 足（4本）
+    const legGeo = new THREE.CylinderGeometry(0.2, 0.22, 0.5, 12);
+    const legPositions = [
+      [-0.55, -0.7,  0.6],
+      [ 0.55, -0.7,  0.6],
+      [-0.55, -0.7, -0.5],
+      [ 0.55, -0.7, -0.5],
+    ];
+    legPositions.forEach(p => {
+      const leg = new THREE.Mesh(legGeo, furMat);
+      leg.position.set(p[0], p[1], p[2]);
+      cat.add(leg);
+    });
+
+    // しっぽ（湾曲: 小球を並べる）
+    const tail = new THREE.Group();
+    for (let i = 0; i < 6; i++) {
+      const seg = new THREE.Mesh(new THREE.SphereGeometry(0.16 - i * 0.012, 10, 10), furMat);
+      seg.position.set(
+        -0.2 - i * 0.02,
+        -0.2 + Math.sin(i * 0.5) * 0.35,
+        -1.2 - i * 0.18
+      );
+      tail.add(seg);
+    }
+    cat.add(tail);
+
+    cat.scale.setScalar(CONFIG.CAT_SCALE);
+    return cat;
+  }
+
+  const cat = createCat();
+  scene.add(cat);
+
+  /* ================================================================
+     猫の位置制御
+     正規化座標(-1〜1) を、z=0平面上のワールド座標へ変換する
+     ================================================================ */
+  const targetPos = new THREE.Vector3(); // 猫が目指す位置
+  let currentSection = 0;
+
+  function isMobile() {
+    return window.innerWidth <= CONFIG.MOBILE_BREAKPOINT;
+  }
+
+  // z=0 平面での可視サイズを計算
+  function visibleSize() {
+    const dist = CONFIG.CAMERA.z;
+    const vHeight = 2 * Math.tan(THREE.MathUtils.degToRad(CONFIG.CAMERA.fov) / 2) * dist;
+    const vWidth = vHeight * camera.aspect;
+    return { w: vWidth, h: vHeight };
+  }
+
+  // 指定セクションの正規化座標 → ワールド座標を targetPos へ反映
+  function updateTarget(sectionIndex) {
+    const list = isMobile() ? CONFIG.POSITIONS_MOBILE : CONFIG.POSITIONS_DESKTOP;
+    const norm = list[sectionIndex] || list[0];
+    const { w, h } = visibleSize();
+    targetPos.set(
+      norm.x * (w / 2) * CONFIG.EDGE_FACTOR,
+      norm.y * (h / 2) * CONFIG.EDGE_FACTOR,
+      0
+    );
+    // スマホ時はスケールも切り替え
+    const scale = (isMobile() ? CONFIG.MOBILE_SCALE : 1) * CONFIG.CAT_SCALE;
+    cat.scale.setScalar(scale);
+  }
+
+  /* ================================================================
+     ScrollTrigger 設定
+     各セクションに入ったら、その猫位置を目標にセットする
+     ================================================================ */
+  gsap.registerPlugin(ScrollTrigger);
+
+  document.querySelectorAll('.section[data-cat]').forEach(sec => {
+    const idx = parseInt(sec.dataset.cat, 10);
+    ScrollTrigger.create({
+      trigger: sec,
+      start: 'top center',
+      end: 'bottom center',
+      onEnter:     () => { currentSection = idx; updateTarget(idx); },
+      onEnterBack: () => { currentSection = idx; updateTarget(idx); },
+    });
+  });
+
+  // 初期位置（ヒーロー）
+  updateTarget(0);
+  cat.position.copy(targetPos);
+
+  /* ================================================================
+     リサイズ対応
+     ================================================================ */
+  function onResize() {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    updateTarget(currentSection); // 目標位置を再計算
+    ScrollTrigger.refresh();
+  }
+  window.addEventListener('resize', onResize);
+
+  /* ================================================================
+     アニメーションループ
+     targetPos へなめらかに追従（lerp）＋ 待機モーション
+     ================================================================ */
+  const clock = new THREE.Clock();
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const t = clock.getElapsedTime();
+
+    // 目標位置へなめらかに移動
+    cat.position.x += (targetPos.x - cat.position.x) * CONFIG.LERP;
+    cat.position.y += (targetPos.y - cat.position.y) * CONFIG.LERP;
+
+    // 待機中の上下の揺れ（ふわふわ）
+    const bob = Math.sin(t * CONFIG.IDLE_SPEED) * CONFIG.IDLE_BOB;
+    cat.position.y += bob * 0.02;
+
+    // ゆっくり左右に向きを変える（生きている感じ）
+    cat.rotation.y = Math.sin(t * 0.5) * 0.25;
+
+    renderer.render(scene, camera);
+  }
+  animate();
+  </script>
+</body>
+</html>
