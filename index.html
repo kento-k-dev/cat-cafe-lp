@@ -45,7 +45,10 @@
       height: 100vh;
       z-index: 5;            /* コンテンツの上に猫を重ねる */
       pointer-events: none;  /* クリックはページ側に通す */
+      transition: opacity 0.4s ease; /* 2D切り替え時のクロスフェード */
     }
+    /* 2D/3D切り替え: 2Dモード中は3Dキャンバスを透明化 */
+    body.cat-mode-2d #cat-canvas { opacity: 0; }
 
     /* セクション共通 */
     .section {
@@ -90,10 +93,46 @@
     }
     .btn:hover { transform: translateY(-3px); background: var(--color-accent-d); }
 
+    /* 2D/3D切り替えボタン（ヒーロー限定） */
+    .cat-toggle-btn {
+      display: block;
+      margin-top: 16px;
+      padding: 10px 22px;
+      background: transparent;
+      color: var(--color-accent-d);
+      font-weight: 600;
+      font-size: 14px;
+      border: 1.5px solid var(--color-accent);
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+    .cat-toggle-btn:hover { background: var(--color-accent); color: #fff; }
+
     /* --- ヒーロー --- */
     #hero { background: linear-gradient(160deg, #fdf9f2 0%, #f6ecdc 100%); }
-    #hero .inner { max-width: var(--maxw); }
+    #hero .inner { max-width: var(--maxw); position: relative; }
     #hero .hero-copy { max-width: 55%; }
+
+    /* 2Dイラスト猫（ヒーロー右側に配置 / 通常は非表示でクロスフェード表示） */
+    .cat-illustration {
+      position: absolute;
+      top: 50%;
+      right: 0;
+      transform: translateY(-50%);
+      width: min(34vw, 380px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.4s ease;
+      z-index: 6;
+    }
+    .cat-illustration svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      filter: drop-shadow(0 18px 26px rgba(120, 90, 60, 0.18));
+    }
+    body.cat-mode-2d .cat-illustration { opacity: 1; }
 
     /* --- カード共通レイアウト --- */
     .grid {
@@ -175,6 +214,14 @@
       #commitment .inner { grid-template-columns: 1fr; }
       /* スマホでは猫と重ならないよう本文に下余白を追加 */
       .hero-copy, #cta .inner { padding-bottom: 30vh; }
+      /* スマホでは2Dイラスト猫を下部中央に配置 */
+      .cat-illustration {
+        top: auto;
+        bottom: 4vh;
+        right: 50%;
+        transform: translateX(50%);
+        width: min(62vw, 300px);
+      }
     }
   </style>
 </head>
@@ -191,6 +238,95 @@
         <h1>家族になる出会いを、<br>もっとやさしく。</h1>
         <p class="lead">健康管理からお迎え後の相談まで、安心して迎えられる猫カフェです。</p>
         <a href="#cta" class="btn">見学予約する</a>
+        <button id="cat-mode-toggle" class="cat-toggle-btn" type="button" aria-pressed="false">🐾 イラストの猫で見る</button>
+      </div>
+
+      <!-- 2Dイラスト猫（トグルボタンで3D猫と入れ替え表示） -->
+      <div class="cat-illustration" aria-hidden="true">
+        <svg viewBox="0 0 480 420" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <clipPath id="c2dBodyClip">
+              <path d="M150 380 C130 300, 150 220, 230 200 C280 185, 350 185, 395 210 C440 235, 445 320, 420 370 C400 400, 340 405, 280 400 C220 398, 170 400, 150 380 Z" />
+            </clipPath>
+          </defs>
+
+          <!-- 接地影 -->
+          <ellipse cx="270" cy="394" rx="160" ry="16" fill="#5b4632" opacity="0.16" />
+
+          <!-- しっぽ（体の後ろから左へ低くカーブして巻く。頭の上に重ならない高さに抑える） -->
+          <path d="M250 290 C205 265, 160 270, 120 230 C90 198, 85 155, 108 122 C122 102, 148 100, 158 120 C168 142, 150 165, 125 178 C150 195, 178 222, 188 250 C194 268, 185 282, 250 290 Z"
+                fill="#b7a99b" stroke="#96897a" stroke-width="2" stroke-opacity="0.35" />
+
+          <!-- 胴体（ボディ） -->
+          <path id="c2dBody" d="M150 380 C130 300, 150 220, 230 200 C280 185, 350 185, 395 210 C440 235, 445 320, 420 370 C400 400, 340 405, 280 400 C220 398, 170 400, 150 380 Z"
+                fill="#b7a99b" stroke="#96897a" stroke-width="2" stroke-opacity="0.3" />
+          <!-- 胴の陰影（クリップして体からはみ出さないように） -->
+          <ellipse cx="390" cy="310" rx="60" ry="65" fill="#8f8272" opacity="0.22" clip-path="url(#c2dBodyClip)" />
+
+          <!-- 胸〜お腹のクリーム色パッチ -->
+          <path d="M250 260 C240 300, 245 350, 270 385 C300 400, 350 398, 380 375 C400 350, 395 300, 375 265 C350 240, 285 240, 250 260 Z"
+                fill="#f7ecd9" />
+          <!-- 首まわり（頭と胸のクリームをつなぐ） -->
+          <ellipse cx="325" cy="245" rx="58" ry="38" fill="#f7ecd9" />
+
+          <!-- 前足 -->
+          <ellipse cx="288" cy="390" rx="26" ry="16" fill="#f7ecd9" stroke="#e6d8bd" stroke-width="1.5" />
+          <ellipse cx="350" cy="392" rx="26" ry="16" fill="#f7ecd9" stroke="#e6d8bd" stroke-width="1.5" />
+
+          <!-- 耳（左）: 先の尖った猫らしい三角形にして頭の上部にしっかり配置 -->
+          <path d="M218 128 Q222 60 252 32 Q282 55 298 108 Q258 95 218 128 Z" fill="#b7a99b" stroke="#96897a" stroke-width="1.5" stroke-opacity="0.35" />
+          <path d="M232 112 Q236 78 254 60 Q272 78 278 106 Q256 96 232 112 Z" fill="#f0c9c4" />
+          <path d="M244 68 Q252 48 262 40 Q258 58 248 76 Z" fill="#fbeee9" opacity="0.8" />
+
+          <!-- 耳（右） -->
+          <path d="M442 128 Q438 60 408 32 Q378 55 362 108 Q402 95 442 128 Z" fill="#b7a99b" stroke="#96897a" stroke-width="1.5" stroke-opacity="0.35" />
+          <path d="M428 112 Q424 78 406 60 Q388 78 382 106 Q404 96 428 112 Z" fill="#f0c9c4" />
+          <path d="M416 68 Q408 48 398 40 Q402 58 412 76 Z" fill="#fbeee9" opacity="0.8" />
+
+          <!-- 頭 -->
+          <ellipse cx="330" cy="152" rx="100" ry="92" fill="#b7a99b" stroke="#96897a" stroke-width="2" stroke-opacity="0.3" />
+
+          <!-- 顔のクリーム色シールド（目の間〜頬〜あごの盾形。頭全体を覆わず、上部・側面は地の毛色を残す） -->
+          <path d="M290 120 C275 130, 260 155, 258 180 C256 205, 275 225, 300 235 C315 240, 345 240, 360 235 C385 225, 404 205, 402 180 C400 155, 385 130, 370 120 C355 108, 305 108, 290 120 Z"
+                fill="#f7ecd9" />
+
+          <!-- 額のうっすら白い斑点 -->
+          <circle cx="300" cy="96" r="5" fill="#ffffff" opacity="0.5" />
+          <circle cx="330" cy="88" r="6" fill="#ffffff" opacity="0.5" />
+          <circle cx="360" cy="96" r="5" fill="#ffffff" opacity="0.5" />
+
+          <!-- 目 -->
+          <ellipse cx="300" cy="157" rx="30" ry="34" fill="#4fb3bd" />
+          <ellipse cx="300" cy="165" rx="15" ry="20" fill="#17323b" />
+          <circle cx="290" cy="147" r="7" fill="#ffffff" />
+          <circle cx="310" cy="172" r="3.5" fill="#ffffff" />
+
+          <ellipse cx="365" cy="155" rx="30" ry="34" fill="#4fb3bd" />
+          <ellipse cx="365" cy="163" rx="15" ry="20" fill="#17323b" />
+          <circle cx="355" cy="145" r="7" fill="#ffffff" />
+          <circle cx="375" cy="170" r="3.5" fill="#ffffff" />
+
+          <!-- まぶたのライン（細く控えめにして、驚いた表情に見えないようにする） -->
+          <path d="M277 140 Q300 130 323 141" fill="none" stroke="#6b5643" stroke-width="1.8" stroke-linecap="round" opacity="0.75" />
+          <path d="M342 139 Q365 129 388 140" fill="none" stroke="#6b5643" stroke-width="1.8" stroke-linecap="round" opacity="0.75" />
+
+          <!-- 鼻 -->
+          <path d="M320 192 Q330 184 340 192 Q336 202 330 205 Q324 202 320 192 Z" fill="#c97b73" />
+
+          <!-- 口元 -->
+          <path d="M315 210 Q322 218 330 211 Q338 218 345 210" fill="none" stroke="#7a5a42" stroke-width="2.5" stroke-linecap="round" />
+
+          <!-- ひげ（左右とも頬=クリーム部分の側面から扇状に伸ばす） -->
+          <g stroke="#cbbfa8" stroke-width="2" stroke-linecap="round" opacity="0.85">
+            <path d="M258 165 L200 150" />
+            <path d="M256 178 L195 178" />
+            <path d="M258 191 L200 206" />
+            <!-- ひげ（右） -->
+            <path d="M402 165 L460 150" />
+            <path d="M404 178 L465 178" />
+            <path d="M402 191 L460 206" />
+          </g>
+        </svg>
       </div>
     </div>
   </section>
@@ -646,6 +782,22 @@
   groundY = targetWorld.y;
 
   /* ================================================================
+     2D / 3D 切り替え（ヒーロー限定のトグルボタン）
+     押下すると3Dキャンバスをフェードアウトし、2Dイラスト猫を表示する。
+     再度押すと3Dに戻る。
+     ================================================================ */
+  const catModeToggle = document.getElementById('cat-mode-toggle');
+  let is2DMode = false;
+  if (catModeToggle) {
+    catModeToggle.addEventListener('click', () => {
+      is2DMode = !is2DMode;
+      document.body.classList.toggle('cat-mode-2d', is2DMode);
+      catModeToggle.textContent = is2DMode ? '🐾 3Dの猫にもどす' : '🐾 イラストの猫で見る';
+      catModeToggle.setAttribute('aria-pressed', String(is2DMode));
+    });
+  }
+
+  /* ================================================================
      リサイズ対応
      ================================================================ */
   function onResize() {
@@ -725,7 +877,8 @@
     shadowMesh.scale.set(Math.max(0.2, s), Math.max(0.08, 0.34 * s), 1);
     shadowMat.uniforms.uOpacity.value = 0.28 * Math.max(0.1, 1 - lift * 0.5);
 
-    renderer.render(scene, camera);
+    // 2Dモード中は3D描画をスキップ（負荷軽減。状態更新自体は継続）
+    if (!is2DMode) renderer.render(scene, camera);
   }
   animate();
   </script>
